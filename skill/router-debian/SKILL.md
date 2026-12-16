@@ -62,3 +62,19 @@ level ([rule-cards.md](references/rule-cards.md)).
   it is idempotent and safe to run at boot.
 - Keep the RouterOS object names in comments of the Debian files when this helps the reviewer.
 - Do not flush the whole nftables ruleset in a router file. Other programs (keepalived, miniupnpd) own their own tables.
+
+## Tools for the firewall filter
+
+The repository has a parser and a differential test for the filter rules
+([differential-test.md](../../docs/differential-test.md)). They check the translation with RouterOS as the reference,
+so they find errors that a review by the same agent can miss: a lost list element, a lost negation, a wrong port.
+
+- `routerdebian parse` reads an export and writes its commands as JSON. Use it for the inventory when a menu is long.
+- `routerdebian cases --report` makes the test cases of `/ip firewall filter` and `/ipv6 firewall filter`. The report
+  gives each rule a status.
+- In the translation of a filter rule, put the RouterOS comment into the nftables comment, and keep the RouterOS chain
+  names. The lab check finds the rules by these names.
+- The rules with the status "covered" are checked in the lab. Review the other rules by hand: "partly covered", "not
+  covered", "disabled" and "unreachable". List them, with the result of the review, in the translation output.
+- The tools do not make cases for the NAT, mangle and raw menus. Review those rules by hand, and test each port
+  forward in the shadow run.
