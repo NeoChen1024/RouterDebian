@@ -613,7 +613,8 @@ def _paths(rules: list[Rule], chain: str, seen: tuple[str, ...] = ()) -> list[Pa
 
 
 def _address_text(family: int, value: int) -> str:
-    return str(ipaddress.ip_address(value) if family == 6 else ipaddress.IPv4Address(value))
+    # Not ip_address(value): it gives an IPv4 address for a value below 2**32, for example :: or ::1.
+    return str(ipaddress.IPv6Address(value) if family == 6 else ipaddress.IPv4Address(value))
 
 
 def _packet_json(family: int, packet: Packet) -> dict:

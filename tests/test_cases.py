@@ -126,5 +126,20 @@ class GeneratorTests(unittest.TestCase):
         self.assertEqual(_run(["ether2", "ether3"])[0], self.cases)
 
 
+class SmallAddressTests(unittest.TestCase):
+    def test_ipv6_address_with_a_small_value_stays_ipv6(self):
+        # ::/128 is the address 0. As an integer, a small IPv6 address must not become IPv4 text.
+        export = (
+            "# 2026-12-16 00:00:00 by RouterOS 7.25.3\n"
+            "/ipv6 address\nadd address=2001:db8:1::1/64 advertise=no interface=ether2\n"
+            "/ipv6 firewall address-list\nadd address=::/128 list=bad\n"
+            "/ipv6 firewall filter\nadd action=drop chain=input src-address-list=bad\n"
+        )
+        cases, _ = generate(parse_export(export), ["ether2"])
+        addresses = [c["packet"][k] for c in cases for k in ("src", "dst")]
+        self.assertIn("::", addresses)
+        self.assertTrue(all(":" in a for a in addresses), addresses)
+
+
 if __name__ == "__main__":
     unittest.main()
