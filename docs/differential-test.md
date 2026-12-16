@@ -54,6 +54,9 @@ different implementations, so an agreement is independent evidence.
 status: covered, partly covered, not covered (with the reason), disabled or unreachable. The rule counters of a
 RouterOS lab router check the cases ([lab/README.md](../lab/README.md#check-of-the-case-generator)).
 
+A condition with a list gets one match case for each element: a value or a range of a port list, an entry of an
+address list, a member of an interface list. A translation can lose one element of a list.
+
 A rule with `connection-state` gets one match case for each state that it accepts. The setup packets of a case put
 the tested packet in its state:
 
@@ -70,8 +73,8 @@ NAT, mangle and raw menus.
 
 ## Comparison
 
-The comparison uses the decision of each DUT, not the outcome. The probe NICs have no addresses and do not answer ARP
-or neighbour solicitations, so a DUT cannot send a forwarded packet to the probe.
+The comparison uses the decision of each DUT, not the outcome. The probe does not record the packets that a DUT
+sends.
 
 - `lab/check-cases.py` sends each case to one DUT and reads the rule counters. On RouterOS it reads
   `print stats`. On Debian it reads the counters of `nft -j list ruleset`.
@@ -85,14 +88,13 @@ or neighbour solicitations, so a DUT cannot send a forwarded packet to the probe
 - The operator decides for each difference: a translation error, an intended change, or a known difference that a
   rule card records.
 
-Proposed: the probe records the outcome of each case. This needs static neighbour entries on the DUTs or an ARP and
-neighbour responder on the probe.
+Proposed: the probe records the outcome of each case. The DUTs already send their packets to the probe NICs, because
+`lab/check-cases.py` gives them static neighbour entries for the case addresses.
 
 ## Limits
 
 - The cases come from the RouterOS rules. If the translation accepts a packet that no RouterOS rule mentions, a case
   finds it only by chance.
-- A condition with a list of values (`dst-port=53,123`) gets a match case for one value only.
 - The WAN is a plain Ethernet network at first. PPPoE, DHCPv6 prefix delegation and IPv6 RAs come later.
 - Hardware offload, FastTrack and flowtables are not compared. Only the decision for the tested packet of a case is compared.
 - Timeouts of connection tracking are compared only if a case waits for them.

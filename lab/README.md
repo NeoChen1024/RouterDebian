@@ -58,6 +58,13 @@ case it resets the counters, sends the packet from `rd-probe` (`send-cases.py`, 
 - If an earlier and a later rule both count, a second packet counted too. The script sends the case again, at most
   three times, and then reports "ambiguous".
 - If two terminal rules count, a second packet counted too. The script also sends the case again in this case.
+- Before it sends a case again, the script deletes the connections of the router. The first attempt can have opened a
+  connection, and the packet of the second attempt would then have another state.
+- Before the cases, the script gives the router static neighbour entries for the case addresses and the route
+  gateways, with the MAC address of the probe NIC. It removes them at the end. Without them, a reply of the router
+  fails neighbour resolution. The router then sends an ICMP host-unreachable error to itself, through `lo`, and its
+  input chain counts that error during a later case. Evidence: `lab`, 2026-12-17. A log rule on `lo` showed the errors
+  on Debian 13 (kernel 6.12.121). On RouterOS 7.25.3 and on Debian, the counts stopped with the entries.
 - Before the cases, the script reads the counters three times without a packet. Rules that count each time (the
   management rule counts the SSH traffic of the check) are left out of the verdicts. A case for such a rule is "noisy".
 - Before the cases, the script deletes the connections of the router (`/ip firewall connection remove`,

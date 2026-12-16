@@ -6,6 +6,11 @@ and another rule counts the packet.
 A match case whose packet an earlier rule takes is "shadowed". The counters are the reference, so this check does not
 depend on the generator's own matcher model.
 
+Before the cases, the script gives the router static neighbour entries (ARP and IPv6) for the addresses of the cases,
+with the MAC address of the probe NIC. Without them, a reply of the router fails neighbour resolution, and the router
+sends an ICMP error to itself that its input chain counts during a later case. The script removes the entries at the
+end.
+
 The router is the RouterOS router of the export (--dut routeros) or a Debian router with nftables (--dut nftables).
 An nftables rule is mapped to the RouterOS rule that has its comment as comment. The "action" of a result is the
 action of the terminal rule that counted the packet, as the router under test has it.
@@ -14,6 +19,7 @@ Run it with the repository .venv. The export must be the configuration that is l
 Results go to stdout as JSON lines; the summary goes to stderr.
 """
 
+import ipaddress
 import json
 import os
 import subprocess
@@ -22,6 +28,7 @@ import time
 from pathlib import Path
 
 import click
+from routerdebian.cases import build_model
 from routerdebian.rsc import parse_export
 
 BLOCKING = {"drop", "reject", "tarpit"}
@@ -29,6 +36,8 @@ BLOCKING = {"drop", "reject", "tarpit"}
 FINAL = {"accept", "drop", "reject", "tarpit", "fasttrack-connection"}
 NFT_FAMILY = {"/ip firewall filter": "ip", "/ipv6 firewall filter": "ip6"}
 NFT_VERDICTS = ("accept", "drop", "reject", "jump", "goto", "return")
+# The comment of the RouterOS neighbour entries of this script.
+TAG = "rd-check"
 
 
 class Ssh:
@@ -36,8 +45,10 @@ class Ssh:
         self.target = target
         self.options = options
 
-    def run(self, command: str) -> str:
-        result = subprocess.run(["ssh", *self.options, self.target, command], capture_output=True, text=True, check=True)
+    def run(self, command: str, stdin: str | None = None) -> str:
+        result = subprocess.run(
+            ["ssh", *self.options, self.target, command], input=stdin, capture_output=True, text=True, check=True
+        )
         return result.stdout.replace("\r", "")
 
 
@@ -55,6 +66,19 @@ class RouterOs:
 
     def flush(self) -> None:
         self.ssh.run("/ip firewall connection remove [find]; /ipv6 firewall connection remove [find]")
+
+    def set_neighbours(self, entries: list[tuple]) -> None:
+        self.clear_neighbours()
+        commands = [
+            f"{'/ip arp' if family == 4 else '/ipv6 neighbor'} add address={address} mac-address={mac} interface={iface} "
+            f"comment={TAG}"
+            for family, iface, address, mac in entries
+        ]
+        for start in range(0, len(commands), 50):
+            self.ssh.run("; ".join(commands[start : start + 50]))
+
+    def clear_neighbours(self) -> None:
+        self.ssh.run(f"/ip arp remove [find comment={TAG}]; /ipv6 neighbor remove [find comment={TAG}]")
 
     def reset(self, menu: str) -> None:
         self.ssh.run(f"{menu} reset-counters-all")
@@ -84,6 +108,15 @@ class Nftables:
     def flush(self) -> None:
         self.ssh.run("sudo /usr/sbin/conntrack -F && sudo /usr/sbin/conntrack -F -f ipv6")
 
+    def set_neighbours(self, entries: list[tuple]) -> None:
+        self.entries = entries
+        batch = [f"neigh replace {a} lladdr {mac} dev {self.interfaces[i]} nud permanent" for _, i, a, mac in entries]
+        self.ssh.run("sudo ip -batch -", "\n".join(batch) + "\n")
+
+    def clear_neighbours(self) -> None:
+        batch = [f"neigh del {a} dev {self.interfaces[i]}" for _, i, a, _ in getattr(self, "entries", [])]
+        self.ssh.run("sudo ip -force -batch -", "\n".join(batch) + "\n")
+
     def reset(self, menu: str) -> None:
         self.ssh.run(f"sudo /usr/sbin/nft reset rules {NFT_FAMILY[menu]} >/dev/null")
 
@@ -101,6 +134,31 @@ class Nftables:
             label = self.line_of_comment.get((menu, rule.get("comment")), f"nft:{rule['chain']}:{rule['handle']}")
             hits.append((label, rule["chain"], verdicts[-1] if verdicts else "continue"))
         return hits
+
+
+def neighbour_entries(parsed, cases: list[dict], links: dict[str, str], probe_macs: dict[str, str]) -> list[tuple]:
+    """(family, interface, address, MAC) for each case address and route gateway in a subnet of a probe link."""
+    entries = set()
+    for family, route_menu in ((4, "/ip route"), (6, "/ipv6 route")):
+        make = ipaddress.IPv4Address if family == 4 else ipaddress.IPv6Address
+        model = build_model(parsed, family)
+        addresses = set()
+        for c in parsed.menu(route_menu):
+            try:
+                addresses.add(int(make(c.get("gateway") or "")))
+            except ValueError:
+                pass  # no gateway, an interface name, or an address of the other family
+        for case in cases:
+            if case["family"] == family:
+                for packet in [case["packet"]] + [o["packet"] for o in case.get("setup", [])]:
+                    addresses |= {int(make(packet["src"])), int(make(packet["dst"]))}
+        for address in addresses - model.local:
+            for lo, hi, length, iface in model.connected:
+                # The network and broadcast addresses of an IPv4 subnet are not hosts.
+                edge = family == 4 and length < 31 and address in (lo, hi)
+                if lo <= address <= hi and iface in links and not edge:
+                    entries.add((family, iface, str(make(address)), probe_macs[links[iface]]))
+    return sorted(entries)
 
 
 @click.command()
@@ -139,6 +197,11 @@ def main(export, cases, router, dut, dut_interfaces, probe, links, ssh_options, 
                 line_of_comment[(c.path, c.get("comment"))] = c.line
         router_counters = Nftables(Ssh(router, options), line_of_comment, dict(i.split("=", 1) for i in dut_interfaces.split(",")))
     macs = router_counters.macs()
+    case_list = [json.loads(raw) for raw in cases]
+    probe_macs = {i["ifname"]: i["address"] for i in json.loads(Ssh(probe, options).run("ip -j link show"))}
+    neighbours = neighbour_entries(parsed, case_list, link_map, probe_macs)
+    router_counters.set_neighbours(neighbours)
+    click.echo(f"check-cases: {len(neighbours)} static neighbour entries", err=True)
 
     sender_path = Path(__file__).with_name("send-cases.py")
     subprocess.run(["scp", "-q", *options, str(sender_path), f"{probe}:send-cases.py"], check=True)
@@ -180,8 +243,7 @@ def main(export, cases, router, dut, dut_interfaces, probe, links, ssh_options, 
         return [hit for hit in router_counters.counted(menu) if hit[0] not in noise[menu]]
 
     counts: dict[str, int] = {}
-    for raw in cases:
-        case = json.loads(raw)
+    for case in case_list:
         menu = case["rule"]["menu"]
         target = case["rule"]["line"]
         # The chains that the packet passes on its way to the rule; only their rules can shadow it.
@@ -195,12 +257,14 @@ def main(export, cases, router, dut, dut_interfaces, probe, links, ssh_options, 
         elif target in noise[menu]:
             verdict = "noisy"
             detail["reason"] = "the rule counts background traffic"
-        elif setup and (blocked := [label for label, _, action in send(case, setup) if action in BLOCKING]):
-            # The packets that open the connection did not pass, so the tested packet would not have its state.
-            verdict = "setup blocked"
-            detail["setup_counted_lines"] = blocked
         else:
             for attempt in range(1, 4):
+                if attempt > 1:
+                    # The packets of the attempt before can have opened a connection. Then the packet of this attempt
+                    # would have another connection state.
+                    router_counters.flush()
+                if setup and (blocked := [label for label, _, action in send(case, setup) if action in BLOCKING]):
+                    break
                 hits = send(case, [(case["ingress"], case["packet"])])
                 hit = [label for label, _, _ in hits]
                 # A rule that the export does not have (label "nft:...") has no position, so it is on the path but is
@@ -215,27 +279,33 @@ def main(export, cases, router, dut, dut_interfaces, probe, links, ssh_options, 
                 # counted, a second packet (background traffic) counted too.
                 if not (earlier and later) and len(final) < 2:
                     break
-            # The decision of the router: the action of the one terminal rule that counted the packet.
-            detail["action"] = final[0][1] if len(final) == 1 else "none" if not final else "several"
-            detail["action_rule"] = final[0][0] if len(final) == 1 else None
-            detail["counted"] = hit
             detail["attempts"] = attempt
-            if (earlier and later) or len(final) > 1:
-                verdict = "ambiguous"
-            elif case["variant"].startswith("match"):
-                verdict = "pass" if target in hit else "shadowed" if earlier else "fail"
-            elif target in hit:
-                verdict = "fail"
-            elif earlier:
-                verdict = "shadowed"
+            if blocked:
+                # The packets that open the connection did not pass, so the tested packet would not have its state.
+                verdict = "setup blocked"
+                detail["setup_counted_lines"] = blocked
             else:
-                # A zero counter is evidence only if the packet reached the filter: another rule must count it.
-                verdict = "pass" if on_path else "not received"
+                # The decision of the router: the action of the one terminal rule that counted the packet.
+                detail["action"] = final[0][1] if len(final) == 1 else "none" if not final else "several"
+                detail["action_rule"] = final[0][0] if len(final) == 1 else None
+                detail["counted"] = hit
+                if (earlier and later) or len(final) > 1:
+                    verdict = "ambiguous"
+                elif case["variant"].startswith("match"):
+                    verdict = "pass" if target in hit else "shadowed" if earlier else "fail"
+                elif target in hit:
+                    verdict = "fail"
+                elif earlier:
+                    verdict = "shadowed"
+                else:
+                    # A zero counter is evidence only if the packet reached the filter: another rule must count it.
+                    verdict = "pass" if on_path else "not received"
         counts[verdict] = counts.get(verdict, 0) + 1
         sys.stdout.write(json.dumps({"id": case["id"], "verdict": verdict, **detail}) + "\n")
         sys.stdout.flush()
     sender.stdin.close()
     sender.wait(timeout=30)
+    router_counters.clear_neighbours()
     click.echo("check-cases: " + ", ".join(f"{n} {v}" for v, n in sorted(counts.items())), err=True)
 
 
