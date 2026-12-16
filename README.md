@@ -3,8 +3,8 @@
 RouterDebian helps an operator move a router from MikroTik RouterOS to Debian in one migration. A language model agent
 uses it as a skill. After the cutover, the Debian files are the only source of truth.
 
-Status: draft. The rule cards come from one migration (RouterOS 7.25.3 to Debian 13, December 2026). The parser and the
-test tools do not exist yet.
+Status: draft. The rule cards come from one migration (RouterOS 7.25.3 to Debian 13, December 2026). The export parser
+is tested against RouterOS 7.25.3. The case generator and the test runner do not exist yet.
 
 ## Scope
 
@@ -36,6 +36,9 @@ The agent does the reading, the writing and the planning. A person approves each
 | `skill/router-debian/references/checks.md` | Checks before the cutover, after each boot and after a failover. |
 | `docs/prior-art.md` | Existing tools that were examined, and what the project takes from them. |
 | `docs/differential-test.md` | Proposed test that compares RouterOS and Debian on the same packets, in VMs. |
+| `lab/` | Scripts that build the VMs of the differential test. |
+| `python-src/routerdebian/` | Python package: the export parser (`rsc.py`) and the `routerdebian` command. |
+| `tests/` | Tests, and fixtures recorded from a lab RouterOS router (`tests/fixtures/capture.sh`). |
 
 ## Use
 
@@ -43,4 +46,13 @@ Link the skill directory into the skill directory of the agent, for example:
 
 ```sh
 ln -s "$PWD/skill/router-debian" ~/.claude/skills/router-debian
+```
+
+The parser reads a RouterOS export (default, `terse` or `verbose` mode) and writes its commands as JSON. It keeps
+the order of the commands and does not interpret the menus. If the export has a construct that the recorded exports do
+not have, the parser stops with the line number.
+
+```sh
+uv venv && uv pip install -e .
+.venv/bin/routerdebian parse --indent 2 export.rsc > export.json
 ```

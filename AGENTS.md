@@ -20,6 +20,16 @@
 - When a later observation contradicts a card, change the card and keep the date of each observation.
 - Do not write a URL that was not opened.
 
+## Python
+
+- The package is in `python-src/routerdebian/`. `requirements.txt` is the only dependency list. Use minimum versions
+  and no lockfile.
+- Use the repository-root `.venv`, managed by uv. Format with Black and isort at 132 columns.
+- Commands use Click. JSON output goes to stdout; progress and errors go to stderr.
+- Run the tests with `.venv/bin/python -m unittest discover -s tests`.
+- The reference values of a test come from a RouterOS router, not from the parser. Record a new fixture with
+  `tests/fixtures/capture.sh` on a lab router that has a lab-only SSH key.
+
 ## Documents
 
 - One topic has one primary file. Link to it; do not repeat it.
