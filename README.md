@@ -35,6 +35,7 @@ The agent does the reading, the writing and the planning. A person approves each
 | `skill/router-debian/references/rules/` | Rule cards, one file for each area. |
 | `skill/router-debian/references/checks.md` | Checks before the cutover, after each boot and after a failover. |
 | `docs/prior-art.md` | Existing tools that were examined, and what the project takes from them. |
+| `docs/differential-test.md` | Proposed test that compares RouterOS and Debian on the same packets, in VMs. |
 
 ## Use
 
