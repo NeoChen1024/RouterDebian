@@ -99,6 +99,7 @@ their versions, then use the higher source. Create that file with its first case
 
 - One topic has one primary file. Link to it; do not repeat it.
 - Documents describe the present state of the project. Test logs and raw data do not go into the repository.
+- Documents do not keep a list of design decisions. The reason for a change goes into the commit message.
 
 ## Commit messages
 
