@@ -372,6 +372,25 @@ def parse_rule(model: Model, menu: str, command: Command) -> Rule:
     )
 
 
+def _elements(model: Model, condition: Condition) -> list[Condition]:
+    """One condition for each element of a list condition: a port or a range of a port list, an address list entry, a
+    member of an interface list. A condition with one element, or a negated condition, gives no elements."""
+    if condition.negated or condition.target in ("state", "icmp"):
+        return []
+    if condition.target in ("in", "out"):
+        names = list(dict.fromkeys(condition.inside))
+        return [Condition(condition.key, condition.target, False, {n}, [n]) for n in names] if len(names) > 1 else []
+    if len(condition.values) < 2:
+        return []
+    limit = {"sport": 65535, "dport": 65535, "protocol": 255}.get(condition.target, model.limit)
+    return [Condition(condition.key, condition.target, False, [r], *_edges([r], limit)) for r in condition.values]
+
+
+def _field(built: tuple[Packet, str | None, list[Packet]], target: str):
+    packet, egress, _ = built
+    return {"in": packet.ingress, "out": egress}.get(target) if target in ("in", "out") else getattr(packet, target)
+
+
 def _pick(candidates: Iterable, ok: Callable[[object], bool]):
     for value in candidates:
         if ok(value):
@@ -663,6 +682,7 @@ def generate(export: Export, usable: list[str] | None = None) -> tuple[list[dict
                     continue
                 conditions = context + rule.conditions
                 matched = 0
+                first = None
                 for state in states:
                     variant = "match" if state is None else f"match:{state}"
                     try:
@@ -672,10 +692,26 @@ def generate(export: Export, usable: list[str] | None = None) -> tuple[list[dict
                         missed += 1
                         continue
                     cases.append(_case(rule, path, variant, built))
+                    first = first or built
                     matched += 1
                 if not matched:
                     continue
                 made += 1
+                # A list condition gets a match case for each element that the first match case does not use. A
+                # translation can lose one element of a list, for example one port of dst-port=53,123.
+                for condition in rule.conditions:
+                    for index, element in enumerate(_elements(model, condition), 1):
+                        if element.matches(_field(first, element.target)):
+                            continue
+                        variant = f"match:{condition.key}#{index}"
+                        narrowed = [element if c is condition else c for c in conditions]
+                        try:
+                            built = _Builder(model, path.chain, narrowed, None, len(cases)).build()
+                        except NotCovered as e:
+                            entry["notes"].append(f"{variant} case: {e}")
+                            missed += 1
+                            continue
+                        cases.append(_case(rule, path, variant, built))
                 for condition in rule.conditions:
                     try:
                         built = _Builder(model, path.chain, conditions, condition, len(cases)).build()

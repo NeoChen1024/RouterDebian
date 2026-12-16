@@ -42,6 +42,8 @@ add action=accept chain=orphan
 add action=accept chain=input in-interface=ether2 protocol=vrrp
 /ipv6 firewall filter
 add action=accept chain=input in-interface=ether2 protocol=udp dst-port=53
+add action=accept chain=input dst-port=22,80,1000-1010 in-interface=ether2 protocol=tcp
+add action=drop chain=input dst-port=!53,123 protocol=udp
 """
 
 
@@ -95,6 +97,14 @@ class GeneratorTests(unittest.TestCase):
     def test_ipv6_address_without_length_is_a_64(self):
         self.assertEqual(self.cases["ip6:L30:match"]["packet"]["dst"], "2001:db8:1::1")
         self.assertEqual(self.cases["ip6:L30:match"]["packet"]["src"], "2001:db8:1::2")
+
+    def test_one_match_case_for_each_list_element(self):
+        ports = {v: c["packet"]["dport"] for v, c in ((c["variant"], c) for c in self.cases.values() if "ip6:L31:" in c["id"])}
+        self.assertEqual(ports["match"], 22)
+        self.assertEqual(ports["match:dst-port#2"], 80)
+        self.assertEqual(ports["match:dst-port#3"], 1001)
+        self.assertNotIn("match:dst-port#1", ports)
+        self.assertFalse([i for i in self.cases if i.startswith("ip6:L32:") and "#" in i])
 
     def test_usable_interfaces(self):
         self.assertTrue(all(c["ingress"] in ("ether2", "ether3") for c in self.cases.values()))
