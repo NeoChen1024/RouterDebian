@@ -39,6 +39,7 @@ add action=accept chain=input src-address-list=named
 add action=accept chain=input connection-state=established,related
 add action=drop chain=input disabled=yes
 add action=accept chain=orphan
+add action=accept chain=input in-interface=ether2 protocol=vrrp
 /ipv6 firewall filter
 add action=accept chain=input in-interface=ether2 protocol=udp dst-port=53
 """
@@ -78,8 +79,13 @@ class GeneratorTests(unittest.TestCase):
                 25: "partly covered",
                 26: "disabled",
                 27: "unreachable",
+                28: "covered",
             },
         )
+
+    def test_other_protocols_are_new_connections(self):
+        packet = self.cases["ip4:L28:match"]["packet"]
+        self.assertEqual((packet["protocol"], packet["sport"], packet["icmp_type"]), (112, None, None))
 
     def test_messages_have_names_only(self):
         notes = json.dumps([e["notes"] for e in self.report.values()])
@@ -87,8 +93,8 @@ class GeneratorTests(unittest.TestCase):
             self.assertNotIn(value, notes)
 
     def test_ipv6_address_without_length_is_a_64(self):
-        self.assertEqual(self.cases["ip6:L29:match"]["packet"]["dst"], "2001:db8:1::1")
-        self.assertEqual(self.cases["ip6:L29:match"]["packet"]["src"], "2001:db8:1::2")
+        self.assertEqual(self.cases["ip6:L30:match"]["packet"]["dst"], "2001:db8:1::1")
+        self.assertEqual(self.cases["ip6:L30:match"]["packet"]["src"], "2001:db8:1::2")
 
     def test_usable_interfaces(self):
         self.assertTrue(all(c["ingress"] in ("ether2", "ether3") for c in self.cases.values()))

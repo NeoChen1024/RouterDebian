@@ -449,7 +449,10 @@ class _Builder:
             "related": (icmp_proto,),
             "invalid": (tcp,),
         }[state]
-        protocol = _pick(self._hints("protocol") + list(allowed), lambda v: v in allowed and self._protocol_ok(v))
+        # A new connection can use any protocol (for example GRE, OSPF or VRRP); the other states need one of these.
+        protocol = _pick(
+            self._hints("protocol") + list(allowed), lambda v: (state == "new" or v in allowed) and self._protocol_ok(v)
+        )
         if protocol is None:
             raise NotCovered(f"no protocol satisfies the matchers for the {state} state")
         sport = dport = icmp = None
@@ -524,8 +527,9 @@ class _Builder:
             return dst, None
         hosts = []
         for lo, hi, _, iface in m.connected:
-            if iface != ingress and hi - lo >= 4:
-                hosts.append(hi - 1)
+            if iface != ingress and hi - lo >= 2:
+                # Several hosts: one of them can be an address of the router, for example a VRRP address.
+                hosts += [a for a in dict.fromkeys((hi - 1, hi - 2, lo + 2, lo + 1, lo + (hi - lo) // 2)) if lo < a < hi]
 
         def ok(a: int) -> bool:
             egress = m.route(a)

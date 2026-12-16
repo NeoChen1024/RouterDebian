@@ -26,6 +26,7 @@
 /ip firewall filter add chain=lan-in action=accept protocol=tcp dst-port=8000-8080 comment=web-range
 /ip firewall filter add chain=lan-in action=drop src-address=192.0.2.200-192.0.2.210 comment=bad-range
 /ip firewall filter add chain=lan-in action=return comment=back
+/ip firewall filter add chain=input action=accept protocol=vrrp in-interface-list=LAN comment=vrrp
 /ip firewall filter add chain=input action=drop comment=input-drop
 /ip firewall filter add chain=forward action=drop connection-state=invalid comment=fwd-invalid
 /ip firewall filter add chain=forward action=accept connection-state=related comment=fwd-rel
