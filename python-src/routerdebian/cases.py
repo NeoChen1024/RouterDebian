@@ -625,13 +625,10 @@ def _case(rule: Rule, path: Path, variant: str, built: tuple[Packet, str | None,
     }
 
 
-def generate(export: Export, usable: list[str] | None = None, first_serial: int = 0) -> tuple[list[dict], list[dict]]:
+def generate(export: Export, usable: list[str] | None = None) -> tuple[list[dict], list[dict]]:
     """Return the cases and a status entry for each rule of the filter menus.
 
     usable: the interfaces that the probe can reach; None means all interfaces of the export.
-    first_serial: the serial number of the first case. The serial number gives the source port and the ICMP identifier
-    of a case. The router can still have a connection or a TCP socket of an earlier run with the same ports, so a
-    second run on the same router needs other serial numbers.
     """
     cases, report = [], []
     for menu, family in MENUS.items():
@@ -669,7 +666,7 @@ def generate(export: Export, usable: list[str] | None = None, first_serial: int 
                 for state in states:
                     variant = "match" if state is None else f"match:{state}"
                     try:
-                        built = _Builder(model, path.chain, conditions, None, first_serial + len(cases)).build(state)
+                        built = _Builder(model, path.chain, conditions, None, len(cases)).build(state)
                     except NotCovered as e:
                         entry["notes"].append(f"{variant} case: {e}")
                         missed += 1
@@ -681,7 +678,7 @@ def generate(export: Export, usable: list[str] | None = None, first_serial: int 
                 made += 1
                 for condition in rule.conditions:
                     try:
-                        built = _Builder(model, path.chain, conditions, condition, first_serial + len(cases)).build()
+                        built = _Builder(model, path.chain, conditions, condition, len(cases)).build()
                     except NotCovered as e:
                         entry["notes"].append(f"miss case for {condition.key}: {e}")
                         missed += 1

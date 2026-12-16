@@ -77,6 +77,8 @@ or neighbour solicitations, so a DUT cannot send a forwarded packet to the probe
   `print stats`. On Debian it reads the counters of `nft -j list ruleset`.
 - An nftables rule has the comment of its RouterOS rule. The script uses the comment to find the RouterOS rule. A
   translation can also have rules without a RouterOS rule.
+- An nftables chain has the name of its RouterOS chain. The script uses the chain names to find the rules on the path
+  of a packet.
 - The action of the Debian decision comes from the nftables rule, not from the RouterOS rule. A wrong action in the
   translation is a difference.
 - `lab/compare-results.py` lists each case with a different action, a different rule or a different verdict.

@@ -34,20 +34,14 @@ def parse_command(export, indent: int | None) -> None:
 @click.argument("export", type=click.File("rb"))
 @click.option("--report", type=click.File("w"), help="Write the status of each rule as JSON to this file.")
 @click.option("--interfaces", help="Comma-separated router interfaces that the probe can reach (default: all).")
-@click.option(
-    "--first-serial",
-    type=click.IntRange(0, 19999),
-    default=0,
-    help="Serial number of the first case. Use another value for a second run on the same router.",
-)
-def cases_command(export, report, interfaces: str | None, first_serial: int) -> None:
+def cases_command(export, report, interfaces: str | None) -> None:
     """Make test packets from the firewall filter rules of an export; write them as JSON lines to stdout."""
     try:
         parsed = parse_export(export.read().decode("utf-8", "surrogateescape"))
     except ExportParseError as e:
         click.echo(f"{export.name}: {e}", err=True)
         sys.exit(1)
-    cases, statuses = generate(parsed, interfaces.split(",") if interfaces else None, first_serial)
+    cases, statuses = generate(parsed, interfaces.split(",") if interfaces else None)
     for case in cases:
         sys.stdout.write(json.dumps(case, ensure_ascii=True) + "\n")
     if report:

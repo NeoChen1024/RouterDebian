@@ -59,14 +59,11 @@ case it resets the counters, sends the packet from `rd-probe` (`send-cases.py`, 
 - Before the cases, the script reads the counters three times without a packet. Rules that count each time (the
   management rule counts the SSH traffic of the check) are left out of the verdicts. A case for such a rule is "noisy".
 - Before the cases, the script deletes the connections of the router (`/ip firewall connection remove`,
-  `conntrack -F`).
+  `conntrack -F`). The cases of each run have the same source ports, so a connection of an earlier run would change
+  the connection state of a packet.
 
 Each result also has the decision of the router: the action of the terminal rule that counted the packet
 ([differential-test.md](../docs/differential-test.md#comparison)).
-
-A TCP socket of the router can stay open after a run. For example, the SSH server sends SYN-ACK again for about one
-minute, and each SYN-ACK makes a new connection. Thus, a second run on the same router uses other source ports: make
-the cases again with `routerdebian cases --first-serial 1000`.
 
 ```sh
 ssh rd@<probe> 'for i in enp2s0 enp3s0; do sudo sysctl -qw net.ipv6.conf.$i.disable_ipv6=1; sudo ip link set $i up; done'

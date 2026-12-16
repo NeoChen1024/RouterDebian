@@ -146,6 +146,9 @@ def main(export, cases, router, dut, dut_interfaces, probe, links, ssh_options, 
         ["ssh", *options, probe, "sudo python3 -u send-cases.py"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
     )
 
+    # The source ports of the cases are the same in each run. A connection of an earlier run would give a packet of
+    # this run another connection state.
+    router_counters.flush()
     # Rules that count in each of three samples without a test packet, for example the management rule that counts
     # the SSH traffic of this check. They are left out of every verdict. A rule that counts only sometimes is not left
     # out: if it counts during a case, two terminal rules count and the case is sent again.
