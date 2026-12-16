@@ -69,11 +69,13 @@ class RouterOs:
     def __init__(self, ssh: Ssh, lines_of: dict, chain_of: dict, actions: dict):
         self.ssh, self.lines_of, self.chain_of, self.actions = ssh, lines_of, chain_of, actions
 
-    def macs(self) -> dict[str, str]:
-        return {
-            i["name"]: i["mac-address"]
-            for i in json.loads(self.ssh.run(":put [:serialize to=json [/interface ethernet print as-value]]"))
-        }
+    def ports(self) -> dict[str, tuple[str, int | None]]:
+        """The MAC address and the VLAN id (None: untagged) of each Ethernet and VLAN interface."""
+        ports = {}
+        for menu in ("/interface ethernet", "/interface vlan"):
+            for i in json.loads(self.ssh.run(f":put [:serialize to=json [{menu} print as-value]]")):
+                ports[i["name"]] = (i["mac-address"], i.get("vlan-id"))
+        return ports
 
     def flush(self) -> None:
         self.ssh.run("/ip firewall connection remove [find]; /ipv6 firewall connection remove [find]")
@@ -138,9 +140,15 @@ class Nftables:
         self.ssh, self.line_of_comment, self.interfaces = ssh, line_of_comment, interfaces
         self.lines: queue.Queue = queue.Queue()
 
-    def macs(self) -> dict[str, str]:
-        address = {i["ifname"]: i["address"] for i in json.loads(self.ssh.run("ip -j link show"))}
-        return {name: address[dut_name] for name, dut_name in self.interfaces.items()}
+    def ports(self) -> dict[str, tuple[str, int | None]]:
+        """The MAC address and the VLAN id (None: untagged) of each interface of --dut-interfaces."""
+        links = {i["ifname"]: i for i in json.loads(self.ssh.run("ip -j -d link show"))}
+        ports = {}
+        for name, dut_name in self.interfaces.items():
+            info = links[dut_name].get("linkinfo", {})
+            vlan = info.get("info_data", {}).get("id") if info.get("info_kind") == "vlan" else None
+            ports[name] = (links[dut_name]["address"], vlan)
+        return ports
 
     def flush(self) -> None:
         self.ssh.run("sudo /usr/sbin/conntrack -F && sudo /usr/sbin/conntrack -F -f ipv6")
@@ -260,7 +268,12 @@ def neighbour_entries(parsed, cases: list[dict], links: dict[str, str], probe_ma
 @click.option("--dut", type=click.Choice(["routeros", "nftables"]), default="routeros", help="The kind of router under test.")
 @click.option("--dut-interfaces", help="nftables: RouterOS interface to Debian interface, for example ether2=enp2s0.")
 @click.option("--probe", required=True, help="SSH target of the probe.")
-@click.option("--links", required=True, help="RouterOS interface to probe NIC, for example ether2=enp2s0,ether3=enp3s0.")
+@click.option(
+    "--links",
+    required=True,
+    help="RouterOS interface to probe NIC, for example ether2=enp2s0,vlan10=enp2s0,ether3=enp3s0. A VLAN interface "
+    "names the probe NIC of its parent; the script reads the VLAN id from the router.",
+)
 @click.option("--ssh-option", "ssh_options", multiple=True, help="An option for ssh, for example -oBatchMode=yes.")
 @click.option("--settle", default=0.3, help="Seconds between the packet and the counter read.")
 def main(export, cases, router, dut, dut_interfaces, probe, links, ssh_options, settle) -> None:
@@ -303,7 +316,7 @@ def main(export, cases, router, dut, dut_interfaces, probe, links, ssh_options, 
                 key = (c.path, c.get("comment"))
                 line_of_comment[key] = None if key in line_of_comment else c.line
         router_counters = Nftables(Ssh(router, options), line_of_comment, dict(i.split("=", 1) for i in dut_interfaces.split(",")))
-    macs = router_counters.macs()
+    ports = router_counters.ports()
     case_list = [json.loads(raw) for raw in cases]
     probe_macs = {i["ifname"]: i["address"] for i in json.loads(Ssh(probe, options).run("ip -j link show"))}
     neighbours = neighbour_entries(parsed, case_list, link_map, probe_macs)
@@ -334,7 +347,8 @@ def main(export, cases, router, dut, dut_interfaces, probe, links, ssh_options, 
     click.echo(f"check-cases: rules with background traffic: {sorted(str(n) for v in noise.values() for n in v)}", err=True)
 
     def transmit(case_id: str, family: int, ingress: str, packet: dict) -> None:
-        request = {"id": case_id, "nic": link_map[ingress], "dst_mac": macs[ingress], "family": family, "packet": packet}
+        mac, vlan = ports[ingress]
+        request = {"id": case_id, "nic": link_map[ingress], "dst_mac": mac, "vlan": vlan, "family": family, "packet": packet}
         sender.stdin.write(json.dumps(request) + "\n")
         sender.stdin.flush()
         if sender.stdout.readline().strip() != f"sent {case_id}":

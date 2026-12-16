@@ -1,6 +1,6 @@
 #!/usr/sbin/nft -f
 # Translation of firewall-lab.rsc for rd-deb, written by hand.
-# mgmt is the management NIC, enp2s0 is link "B LAN" and enp3s0 is link "B WAN".
+# mgmt is the management NIC, enp2s0 is link "B LAN", enp2s0.10 is its VLAN 10 and enp3s0 is link "B WAN".
 # Table "ip filter" is "/ip firewall filter" and table "ip6 filter" is "/ipv6 firewall filter". Two tables, not one
 # inet table, so that a rule without an address family cannot apply to the other family.
 # Each rule has a counter and the comment of its RouterOS rule: check-cases.py finds the RouterOS rule by the comment.
@@ -48,6 +48,7 @@ table ip filter {
 		iifname @LAN counter jump lan-in comment "to-lan-in"
 		iifname @LAN ip protocol vrrp counter accept comment "vrrp"
 		iifname @MON udp dport 161 counter accept comment "snmp"
+		iifname "enp2s0.10" tcp dport 8291 counter accept comment "vlan-winbox"
 		counter drop comment "input-drop"
 	}
 
@@ -66,6 +67,7 @@ table ip filter {
 		iifname "enp3s0" ip daddr 192.0.2.80 tcp dport 443 ct state new counter accept comment "dnat-like"
 		iifname "enp3s0" ip daddr != 192.0.2.0/25 ip protocol udp counter drop comment "udp-high"
 		oifname @MON udp dport 5353 counter accept comment "mdns-out"
+		iifname "enp2s0.10" oifname @WAN counter accept comment "vlan-out"
 		iifname @LAN oifname @WAN counter accept comment "lan-out"
 		counter drop comment "fwd-drop"
 	}
@@ -91,6 +93,7 @@ table ip6 filter {
 		iifname "mgmt" counter accept comment "mgmt6"
 		iifname @LAN icmpv6 type echo-request icmpv6 code 0 counter accept comment "ping6"
 		ip6 saddr @trusted6 tcp dport 22 counter accept comment "ssh6"
+		iifname "enp2s0.10" udp dport 547 counter accept comment "vlan-dhcp6"
 		counter drop comment "input-drop6"
 	}
 

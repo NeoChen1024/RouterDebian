@@ -79,12 +79,17 @@ Each result also has the decision of the router: the action of the terminal rule
 ```sh
 ssh rd@<probe> 'for i in enp2s0 enp3s0; do sudo sysctl -qw net.ipv6.conf.$i.disable_ipv6=1; sudo ip link set $i up; done'
 # import firewall-lab.rsc on rd-chr, then export the router to router.rsc
-../.venv/bin/routerdebian cases --interfaces ether2,ether3 router.rsc > cases.jsonl
+../.venv/bin/routerdebian cases --interfaces ether2,ether3,vlan10 router.rsc > cases.jsonl
 ../.venv/bin/python check-cases.py router.rsc cases.jsonl --router admin@<chr> --probe rd@<probe> \
-    --links ether2=enp2s0,ether3=enp3s0 --ssh-option=-oUserKnownHostsFile=$RD_DIR/known_hosts > routeros.jsonl
+    --links ether2=enp2s0,vlan10=enp2s0,ether3=enp3s0 --ssh-option=-oUserKnownHostsFile=$RD_DIR/known_hosts > routeros.jsonl
 ```
 
 The probe NICs have no addresses and no IPv6, so the probe kernel sends no packets that the counters count.
+
+A VLAN interface of the router uses the probe link of its parent interface. The probe sends the packets of its cases
+with an 802.1Q tag. `check-cases.py` reads the VLAN id from the router. A packet on `vlan10` does not match a rule
+for `ether2` or for an interface list that has only `ether2`: lab result on RouterOS 7.25.3 and on Debian 13 (Linux
+6.12, nftables 1.1.3).
 
 ## Debian DUT and comparison
 
@@ -95,7 +100,7 @@ routes and the forwarding settings of `rd-chr`, and loads the nftables file. The
 ssh rd@<probe> 'for i in enp4s0 enp5s0; do sudo sysctl -qw net.ipv6.conf.$i.disable_ipv6=1; sudo ip link set $i up; done'
 scp deb-dut.sh firewall-lab.nft rd@<deb>: && ssh rd@<deb> 'sudo sh deb-dut.sh firewall-lab.nft'
 ../.venv/bin/python check-cases.py router.rsc cases.jsonl --dut nftables --router rd@<deb> --probe rd@<probe> \
-    --dut-interfaces ether2=enp2s0,ether3=enp3s0 --links ether2=enp4s0,ether3=enp5s0 \
+    --dut-interfaces ether2=enp2s0,vlan10=enp2s0.10,ether3=enp3s0 --links ether2=enp4s0,vlan10=enp4s0,ether3=enp5s0 \
     --ssh-option=-oUserKnownHostsFile=$RD_DIR/known_hosts > debian.jsonl
 ../.venv/bin/python compare-results.py routeros.jsonl debian.jsonl
 ```

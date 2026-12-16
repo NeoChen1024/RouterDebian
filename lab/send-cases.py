@@ -1,8 +1,9 @@
 #!/usr/bin/python3
 """Send test packets on the probe. It runs as root on rd-probe with the scapy package of Debian.
 
-Each line on stdin is a JSON object: {"id", "nic", "dst_mac", "family", "packet"}, where "packet" is the packet of a
-case from "routerdebian cases". The script sends the packet once on "nic" to "dst_mac" and writes "sent <id>".
+Each line on stdin is a JSON object: {"id", "nic", "dst_mac", "vlan", "family", "packet"}, where "packet" is the packet
+of a case from "routerdebian cases". The script sends the packet once on "nic" to "dst_mac", with an 802.1Q tag if
+"vlan" is not null, and writes "sent <id>".
 """
 
 import json
@@ -13,6 +14,7 @@ from scapy.all import (
     IP,
     TCP,
     UDP,
+    Dot1Q,
     Ether,
     ICMPv6DestUnreach,
     ICMPv6EchoReply,
@@ -74,7 +76,10 @@ def build(family: int, p: dict, case_id: str):
 def main() -> None:
     for line in sys.stdin:
         case = json.loads(line)
-        frame = Ether(src=get_if_hwaddr(case["nic"]), dst=case["dst_mac"]) / build(case["family"], case["packet"], case["id"])
+        frame = Ether(src=get_if_hwaddr(case["nic"]), dst=case["dst_mac"])
+        if case.get("vlan") is not None:
+            frame = frame / Dot1Q(vlan=case["vlan"])
+        frame = frame / build(case["family"], case["packet"], case["id"])
         sendp(frame, iface=case["nic"], verbose=False)
         print("sent", case["id"], flush=True)
 
