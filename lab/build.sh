@@ -29,6 +29,14 @@ done
 $VIRSH net-info rd-mgmt >/dev/null 2>&1 && die "network rd-mgmt exists"
 ip -4 addr | grep -q "inet $NET\." && die "$NET.0/24 is already on a host interface"
 
+# Each base file must have its line in third-party.lock, with the same SHA-256.
+lock=$(dirname "$0")/../third-party.lock
+for f in "$CHR_ZIP" "$DEB_IMG"; do
+	want=$(awk -v f="$f" '!/^#/ && $3 == f { print $1 }' "$lock")
+	[ -n "$want" ] || die "$f has no line in third-party.lock"
+	[ "$(sha256sum < "$base/$f" | cut -d' ' -f1)" = "$want" ] || die "$f does not match third-party.lock"
+done
+
 # CHR base image: the raw image from the zip, converted once to qcow2. The zip and the base images stay unchanged.
 chr_base=$base/${CHR_ZIP%.img.zip}.qcow2
 if [ ! -e "$chr_base" ]; then

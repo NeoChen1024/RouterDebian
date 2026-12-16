@@ -224,12 +224,12 @@ def build_model(export: Export, family: int, usable: list[str] | None = None) ->
             routes.append((int(net.network_address), int(net.broadcast_address), net.prefixlen, iface))
 
     if family == 4:
-        # A client that adds a default route. The default of add-default-route is "yes" for /ip dhcp-client (RouterOS
-        # 7.25.3 reports it in print as-value) and is taken as "no" for /interface pppoe-client (recalled).
+        # A client that adds a default route. The default of add-default-route is "yes" for /ip dhcp-client and "no"
+        # for /interface pppoe-client (lab: RouterOS 7.25.3, print as-value of a client without the attribute).
         clients = [(c.get("interface"), c.get("add-default-route", "yes")) for c in export.menu("/ip dhcp-client")]
         clients += [(c.get("name"), c.get("add-default-route", "no")) for c in export.menu("/interface pppoe-client")]
     else:
-        # The default of add-default-route for /ipv6 dhcp-client is taken as "no" (recalled).
+        # The default of add-default-route for /ipv6 dhcp-client is "no" (lab: RouterOS 7.25.3, print detail).
         clients = [(c.get("interface"), c.get("add-default-route", "no")) for c in export.menu("/ipv6 dhcp-client")]
     for iface, add_default in clients:
         if iface and add_default == "yes":

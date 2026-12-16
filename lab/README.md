@@ -40,6 +40,8 @@ export RD_SSH_KEY=$HOME/.ssh/id_ed25519.pub
 ./chr-bootstrap.exp                       # first login on the CHR console: password, address and SSH key
 ```
 
+`build.sh` stops if a file in `base/` does not match its line in [third-party.lock](../third-party.lock).
+
 The VMs log in as `rd` (Debian) and `admin` (CHR) with the key of `RD_SSH_KEY`. `chr-bootstrap.exp` writes the CHR
 admin password to `$RD_DIR/chr-admin-password`. Use `-o UserKnownHostsFile=$RD_DIR/known_hosts` for SSH.
 

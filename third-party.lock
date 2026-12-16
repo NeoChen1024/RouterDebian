@@ -1,0 +1,4 @@
+# Third-party files that stay out of git (AGENTS.md, "Third-party files").
+# Each line: SHA-256, the source URL, and the file name in $RD_DIR/base. lab/build.sh checks the files that it uses.
+6534527970bc105b764e70d72fd590b20fe8901f7f5f7bba737703cc925c2b20  https://github.com/tikoci/fat-chr/releases/download/7.25.3/chr-7.25.3.img.zip  chr-7.25.3-fat.img.zip
+003af4aaabaa9d85652a235b56ee2a15c8cfc2eb8f2c933d4d4223358e7e0bf0  https://cloud.debian.org/images/cloud/trixie/20261209-2687/debian-13-genericcloud-amd64-20261209-2687.qcow2  debian-13-genericcloud-amd64.qcow2

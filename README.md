@@ -36,9 +36,11 @@ The agent does the reading, the writing and the planning. A person approves each
 | `skill/router-debian/references/rules/` | Rule cards, one file for each area. |
 | `skill/router-debian/references/checks.md` | Checks before the cutover, after each boot and after a failover. |
 | `docs/prior-art.md` | Existing tools that were examined, and what the project takes from them. |
+| `docs/unknowns.md` | Open questions about the behaviour of RouterOS and Debian, with the test that can decide each. |
 | `docs/differential-test.md` | The test that compares RouterOS and Debian on the same packets, in VMs. |
 | `lab/` | Scripts that build the VMs of the differential test, and the scripts that send the cases and compare the results. |
 | `python-src/routerdebian/` | Python package: the export parser (`rsc.py`), the case generator (`cases.py`) and the `routerdebian` command. |
+| `third-party.lock` | SHA-256 and source URL of the external files of the lab. |
 | `tests/` | Tests, and fixtures recorded from a lab RouterOS router (`tests/fixtures/capture.sh`). |
 
 ## Use
