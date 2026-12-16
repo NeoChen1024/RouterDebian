@@ -34,11 +34,19 @@ each router sends its own RAs, and the router lifetime tells the clients which r
   then the lifetime; the lifetime change sends an RA at once. On backup, set the lifetime to `none` first.
 - Rule: do not disable or remove a static prefix entry while clients use the prefix. The deprecation RAs conflict with
   the Debian RAs (RA-03).
+- Documents: the RouterOS reference for `/ipv6 nd prefix` (page of version 7.26) has `prefix=none`: "RouterOS
+  advertises only options and does not include a specific prefix". This suggests that RouterOS sends RAs only for
+  prefix entries, and that an RA without a prefix needs such an entry. Support in 7.25.3 is not tested. RFC 9096
+  section 3.5 asks a CE router to advertise a stale prefix with valid and preferred lifetime 0, for at least the
+  previous valid lifetime. RouterOS used preferred 0 but valid 30 d.
+- Proposed: a `prefix=none` entry on the backup gives an RA that only announces the router, without the risks of
+  shared prefixes. Not tested.
 - Open: whether the static prefix entries alone start the RAs after a RouterOS boot. The RAs never stopped after they
   had started, so the trigger could not be isolated without a reboot. Keep `advertise=yes` on master until this is
   known; it did no harm in the tests.
 - Check: capture the RouterOS RAs on a client during a failover test.
-- Evidence: `prod`, RouterOS 7.25.3, 2026-12-16. Before the fix, IPv6 failed for the whole outage (117.3 s in a
+- Evidence: `prod`, RouterOS 7.25.3, 2026-12-16; `read`, RouterOS manual (7.26 page) and RFC 9096, 2026-12-16.
+  Before the fix, IPv6 failed for the whole outage (117.3 s in a
   90 s keepalived stop test). After the fix the gap was 1.5 s at the takeover and 2.6 s at the return.
 
 ## RA-03: two routers must announce a prefix with the same lifetimes
