@@ -374,16 +374,18 @@ def parse_rule(model: Model, menu: str, command: Command) -> Rule:
 
 def _elements(model: Model, condition: Condition) -> list[Condition]:
     """One condition for each element of a list condition: a port or a range of a port list, an address list entry, a
-    member of an interface list. A condition with one element, or a negated condition, gives no elements."""
-    if condition.negated or condition.target in ("state", "icmp"):
+    member of an interface list. Each element keeps the negation of the condition. A condition with one element gives
+    no elements."""
+    key, target, negated = condition.key, condition.target, condition.negated
+    if target in ("state", "icmp"):
         return []
-    if condition.target in ("in", "out"):
+    if target in ("in", "out"):
         names = list(dict.fromkeys(condition.inside))
-        return [Condition(condition.key, condition.target, False, {n}, [n]) for n in names] if len(names) > 1 else []
+        return [Condition(key, target, negated, {n}, [n]) for n in names] if len(names) > 1 else []
     if len(condition.values) < 2:
         return []
-    limit = {"sport": 65535, "dport": 65535, "protocol": 255}.get(condition.target, model.limit)
-    return [Condition(condition.key, condition.target, False, [r], *_edges([r], limit)) for r in condition.values]
+    limit = {"sport": 65535, "dport": 65535, "protocol": 255}.get(target, model.limit)
+    return [Condition(key, target, negated, [r], *_edges([r], limit)) for r in condition.values]
 
 
 def _field(built: tuple[Packet, str | None, list[Packet]], target: str):
@@ -457,7 +459,13 @@ class _Builder:
             # A reply usually comes from the side of the default route, and its opener from the other side.
             default = {i for lo, hi, length, i in m.routes if length == 0}
             usable.sort(key=lambda i: i not in default)
-        ingress = _pick(dict.fromkeys(self._hints("in") + usable), lambda i: i in m.usable and self._ok("in", i))
+
+        def ingress_ok(i: str) -> bool:
+            # A forwarded packet leaves through another interface, so the ingress must leave an egress for it.
+            egress_left = not forward or any(e != i and self._ok("out", e) for e in m.usable)
+            return i in m.usable and self._ok("in", i) and egress_left
+
+        ingress = _pick(dict.fromkeys(self._hints("in") + usable), ingress_ok)
         if ingress is None:
             raise NotCovered("no usable ingress interface satisfies the in-interface matchers")
 
@@ -697,21 +705,7 @@ def generate(export: Export, usable: list[str] | None = None) -> tuple[list[dict
                 if not matched:
                     continue
                 made += 1
-                # A list condition gets a match case for each element that the first match case does not use. A
-                # translation can lose one element of a list, for example one port of dst-port=53,123.
-                for condition in rule.conditions:
-                    for index, element in enumerate(_elements(model, condition), 1):
-                        if element.matches(_field(first, element.target)):
-                            continue
-                        variant = f"match:{condition.key}#{index}"
-                        narrowed = [element if c is condition else c for c in conditions]
-                        try:
-                            built = _Builder(model, path.chain, narrowed, None, len(cases)).build()
-                        except NotCovered as e:
-                            entry["notes"].append(f"{variant} case: {e}")
-                            missed += 1
-                            continue
-                        cases.append(_case(rule, path, variant, built))
+                misses = {}
                 for condition in rule.conditions:
                     try:
                         built = _Builder(model, path.chain, conditions, condition, len(cases)).build()
@@ -719,7 +713,28 @@ def generate(export: Export, usable: list[str] | None = None) -> tuple[list[dict
                         entry["notes"].append(f"miss case for {condition.key}: {e}")
                         missed += 1
                         continue
+                    misses[condition.key] = built
                     cases.append(_case(rule, path, f"miss:{condition.key}", built))
+                # Each element of a list condition gets a case, because a translation can lose one element of a list,
+                # for example one port of dst-port=53,123. A plain list gets a match case for each element; a negated
+                # list gets a miss case for each element. The element of the first match or miss case is not repeated.
+                for condition in rule.conditions:
+                    kind = "miss" if condition.negated else "match"
+                    done = misses.get(condition.key) if condition.negated else first
+                    for index, element in enumerate(_elements(model, condition), 1):
+                        if done and element.matches(_field(done, element.target)) != element.negated:
+                            continue
+                        variant = f"{kind}:{condition.key}#{index}"
+                        narrowed = [element if c is condition else c for c in conditions]
+                        try:
+                            built = _Builder(
+                                model, path.chain, narrowed, element if condition.negated else None, len(cases)
+                            ).build()
+                        except NotCovered as e:
+                            entry["notes"].append(f"{variant} case: {e}")
+                            missed += 1
+                            continue
+                        cases.append(_case(rule, path, variant, built))
             if made == 0:
                 entry["status"] = "not covered"
             elif missed or made < len(paths):

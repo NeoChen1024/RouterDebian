@@ -40,6 +40,7 @@ add action=accept chain=input connection-state=established,related
 add action=drop chain=input disabled=yes
 add action=accept chain=orphan
 add action=accept chain=input in-interface=ether2 protocol=vrrp
+add action=accept chain=forward dst-port=5353 out-interface-list=all protocol=udp
 /ipv6 firewall filter
 add action=accept chain=input in-interface=ether2 protocol=udp dst-port=53
 add action=accept chain=input dst-port=22,80,1000-1010 in-interface=ether2 protocol=tcp
@@ -82,6 +83,7 @@ class GeneratorTests(unittest.TestCase):
                 26: "disabled",
                 27: "unreachable",
                 28: "covered",
+                29: "partly covered",
             },
         )
 
@@ -95,16 +97,24 @@ class GeneratorTests(unittest.TestCase):
             self.assertNotIn(value, notes)
 
     def test_ipv6_address_without_length_is_a_64(self):
-        self.assertEqual(self.cases["ip6:L30:match"]["packet"]["dst"], "2001:db8:1::1")
-        self.assertEqual(self.cases["ip6:L30:match"]["packet"]["src"], "2001:db8:1::2")
+        self.assertEqual(self.cases["ip6:L31:match"]["packet"]["dst"], "2001:db8:1::1")
+        self.assertEqual(self.cases["ip6:L31:match"]["packet"]["src"], "2001:db8:1::2")
 
     def test_one_match_case_for_each_list_element(self):
-        ports = {v: c["packet"]["dport"] for v, c in ((c["variant"], c) for c in self.cases.values() if "ip6:L31:" in c["id"])}
+        ports = {v: c["packet"]["dport"] for v, c in ((c["variant"], c) for c in self.cases.values() if "ip6:L32:" in c["id"])}
         self.assertEqual(ports["match"], 22)
         self.assertEqual(ports["match:dst-port#2"], 80)
         self.assertEqual(ports["match:dst-port#3"], 1001)
         self.assertNotIn("match:dst-port#1", ports)
-        self.assertFalse([i for i in self.cases if i.startswith("ip6:L32:") and "#" in i])
+        negated = {c["variant"]: c["packet"]["dport"] for c in self.cases.values() if c["id"].startswith("ip6:L33:")}
+        self.assertEqual(negated["miss:dst-port"], 53)
+        self.assertEqual(negated["miss:dst-port#2"], 123)
+        self.assertFalse([v for v in negated if v.startswith("match:dst-port")])
+
+    def test_forward_ingress_leaves_an_egress(self):
+        # The element ether2 of out-interface-list needs a packet that enters on another interface.
+        case = self.cases["ip4:L29:match:out-interface-list#1"]
+        self.assertEqual((case["state"], case["ingress"], case["route_egress"]), ("new", "ether3", "ether2"))
 
     def test_usable_interfaces(self):
         self.assertTrue(all(c["ingress"] in ("ether2", "ether3") for c in self.cases.values()))

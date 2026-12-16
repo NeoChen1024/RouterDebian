@@ -22,6 +22,10 @@ table ip filter {
 		type ifname
 		elements = { "enp2s0" }
 	}
+	set MON {
+		type ifname
+		elements = { "enp2s0", "enp3s0" }
+	}
 	set trusted {
 		type ipv4_addr
 		flags interval
@@ -40,8 +44,10 @@ table ip filter {
 		iifname @LAN icmp type echo-request icmp code 0 counter accept comment "ping"
 		iifname @INTERNAL ip saddr @trusted tcp dport 22 counter accept comment "ssh"
 		iifname @WAN udp dport { 53, 123 } counter drop comment "wan-udp"
+		iifname @WAN tcp dport != { 8080, 8443 } counter drop comment "wan-tcp"
 		iifname @LAN counter jump lan-in comment "to-lan-in"
 		iifname @LAN ip protocol vrrp counter accept comment "vrrp"
+		iifname @MON udp dport 161 counter accept comment "snmp"
 		counter drop comment "input-drop"
 	}
 
@@ -59,6 +65,7 @@ table ip filter {
 		iifname @WAN ip saddr @blocked counter drop comment "blocked"
 		iifname "enp3s0" ip daddr 192.0.2.80 tcp dport 443 ct state new counter accept comment "dnat-like"
 		iifname "enp3s0" ip daddr != 192.0.2.0/25 ip protocol udp counter drop comment "udp-high"
+		oifname @MON udp dport 5353 counter accept comment "mdns-out"
 		iifname @LAN oifname @WAN counter accept comment "lan-out"
 		counter drop comment "fwd-drop"
 	}

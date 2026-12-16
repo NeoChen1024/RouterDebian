@@ -54,8 +54,9 @@ different implementations, so an agreement is independent evidence.
 status: covered, partly covered, not covered (with the reason), disabled or unreachable. The rule counters of a
 RouterOS lab router check the cases ([lab/README.md](../lab/README.md#check-of-the-case-generator)).
 
-A condition with a list gets one match case for each element: a value or a range of a port list, an entry of an
-address list, a member of an interface list. A translation can lose one element of a list.
+A condition with a list gets a case for each element: a value or a range of a port list, an entry of an address
+list, a member of an interface list. A plain list gets a match case for each element, and a negated list gets a miss
+case for each element. A translation can lose one element of a list.
 
 A rule with `connection-state` gets one match case for each state that it accepts. The setup packets of a case put
 the tested packet in its state:
@@ -69,7 +70,8 @@ the tested packet in its state:
 | invalid | none | a TCP packet with the flags SYN and FIN |
 
 The generator does not make cases for `untracked`, for related packets to the router, for random cases, or for the
-NAT, mangle and raw menus.
+NAT, mangle and raw menus. A forwarded packet needs a destination host in a connected subnet of the egress interface.
+Thus, an egress interface without such a subnet (a PPPoE interface, a /32 address) gets no case.
 
 ## Comparison
 
@@ -89,7 +91,8 @@ sends.
   rule card records.
 
 Proposed: the probe records the outcome of each case. The DUTs already send their packets to the probe NICs, because
-`lab/check-cases.py` gives them static neighbour entries for the case addresses.
+`lab/check-cases.py` gives them static neighbour entries for the case addresses. Evidence: `lab`, 2026-12-17, a
+capture on the probe WAN NICs of both sets showed a forwarded case packet.
 
 ## Limits
 
