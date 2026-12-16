@@ -1,4 +1,4 @@
-# 2026-12-16 14:32:57 by RouterOS 7.25.3
+# 2026-12-16 14:41:11 by RouterOS 7.25.3
 # system id = REMOVED
 #
 /certificate settings
@@ -231,6 +231,8 @@ set check-gateway-ping-count=2 check-gateway-ping-interval=10s \
     mangle,vrf-lookup,vrf-unreach,local,user,main single-process=no
 /routing table
 add comment=rdtest fib name=via-wan
+/routing bgp instance
+add as=64500 name=rdtest
 /routing bgp template
 set default name=default
 /snmp community
@@ -473,6 +475,9 @@ set *FFFFFFFE address-list="" !bridge !bridge-horizon bridge-learning=default \
     !rate-limit !remote-address !remote-ipv6-prefix-reuse !session-timeout \
     use-compression=default use-encryption=yes use-ipv6=yes use-mpls=default \
     use-upnp=default !wins-server
+/routing bgp connection
+add comment=rdtest instance=rdtest local.address=192.0.2.1 .role=ibgp name=\
+    rdtest output.filter-chain=rdtest-out remote.address=192.0.2.2 .as=64500
 /snmp
 set contact="" enabled=no engine-id-suffix="" location="" src-address=:: \
     trap-community=public trap-generators=temp-exception trap-target="" \

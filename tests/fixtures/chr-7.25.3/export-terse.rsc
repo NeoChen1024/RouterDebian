@@ -1,4 +1,4 @@
-# 2026-12-16 14:32:56 by RouterOS 7.25.3
+# 2026-12-16 14:41:10 by RouterOS 7.25.3
 # system id = REMOVED
 #
 /interface list add comment=rdtest name=LAN
@@ -39,6 +39,8 @@
 /ip firewall nat add action=masquerade chain=srcnat comment=rdtest out-interface=ether3
 /ip route add comment=rdtest dst-address=198.51.100.0/24 gateway=192.0.2.254 routing-table=via-wan
 /ipv6 firewall filter add action=drop chain=forward comment=rdtest src-address=2001:db8::/32
+/routing bgp instance add as=64500 name=rdtest
+/routing bgp connection add comment=rdtest instance=rdtest local.address=192.0.2.1 .role=ibgp name=rdtest output.filter-chain=rdtest-out remote.address=192.0.2.2 .as=64500
 /system identity set name=rd-chr
 /system script add dont-require-permissions=no name=rdtest owner=admin policy=ftp,reboot,read,write,policy,test,password,sniff,sensitive,romon source=":local a \"x\"\r\
     \n:put \$a\r\

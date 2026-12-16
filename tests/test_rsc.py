@@ -20,7 +20,7 @@ EXPORT_ONLY = {
 # Commands without a reference item: "print as-value" of /interface ethernet does not report default-name.
 UNMATCHED_SETS = {("/interface ethernet", "default-name")}
 # The number of attribute values compared with the reference in the chr-7.25.3 fixture.
-COMPARED = 128
+COMPARED = 136
 
 
 def _read(path: Path) -> str:
@@ -149,6 +149,10 @@ class ErrorTests(unittest.TestCase):
     def test_command_before_path(self):
         with self.assertRaises(ExportParseError):
             parse_export("add address=192.0.2.1/24\n")
+
+    def test_omitted_prefix_needs_a_prefix_before(self):
+        with self.assertRaises(ExportParseError):
+            parse_export("/routing bgp connection\nadd name=x .role=ibgp\n")
 
     def test_line_numbers_point_at_the_first_physical_line(self):
         export = parse_export("# header\n/ip address\nadd address=192.0.2.1/24 \\\n    interface=ether1\nadd address=x\n")

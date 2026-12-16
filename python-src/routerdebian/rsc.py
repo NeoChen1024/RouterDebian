@@ -25,7 +25,7 @@ _MENU_WORD = re.compile(r"[a-z0-9][a-z0-9-]*\Z")
 _ITEM = re.compile(r"(\*[0-9A-F]+|[A-Za-z0-9_][A-Za-z0-9_.-]*)\Z")
 # Attribute names. Verbose exports write an attribute that has no value as "!name", for example
 # "!forced-mac-address" in /interface vlan and "!to-addresses" in /ip firewall nat.
-_KEY = re.compile(r"!?[a-z0-9][a-z0-9.-]*\Z")
+_KEY = re.compile(r"[!.]?[a-z0-9][a-z0-9.-]*\Z")
 _VERSION = re.compile(r"# .* by RouterOS (\S+)\Z")
 # Each continuation line of a wrapped command starts with exactly this indentation.
 _INDENT = "    "
@@ -164,14 +164,14 @@ def _split_tokens(line_no: int, text: str) -> list[str]:
 def decode_string(line_no: int, token: str) -> str:
     """Decode a quoted export string, quotes included. Bytes that are not valid UTF-8 become surrogate escapes."""
     if len(token) < 2 or token[0] != '"' or token[-1] != '"':
-        raise ExportParseError(line_no, f"not a quoted string: {token!r}")
+        raise ExportParseError(line_no, "not a quoted string")
     body = token[1:-1]
     out = bytearray()
     i = 0
     while i < len(body):
         ch = body[i]
         if ch == '"':
-            raise ExportParseError(line_no, f"an unescaped quote inside a string: {token!r}")
+            raise ExportParseError(line_no, "an unescaped quote inside a string")
         if ch != "\\":
             out += ch.encode("utf-8", "surrogateescape")
             i += 1
@@ -184,7 +184,7 @@ def decode_string(line_no: int, token: str) -> str:
             out += _ESCAPES[pair[0]].encode()
             i += 2
         else:
-            raise ExportParseError(line_no, f"an unknown escape \\{pair[:1]} in {token!r}")
+            raise ExportParseError(line_no, f"an unknown escape \\{pair[:1]}")
     return out.decode("utf-8", "surrogateescape")
 
 
@@ -192,26 +192,27 @@ def _value(line_no: int, raw: str) -> str:
     if raw.startswith('"'):
         return decode_string(line_no, raw)
     if '"' in raw or "\\" in raw:
-        raise ExportParseError(line_no, f"a quote or backslash in an unquoted value: {raw!r}")
+        raise ExportParseError(line_no, "a quote or backslash in an unquoted value")
     return raw
 
 
 def _attribute(line_no: int, token: str) -> tuple[str, str | None]:
     key, sep, raw = token.partition("=")
     if not _KEY.match(key):
-        raise ExportParseError(line_no, f"not an attribute: {token!r}")
+        # Only the name: a value can be a secret.
+        raise ExportParseError(line_no, f"not an attribute name: {key[:40]!r}")
     return key, (_value(line_no, raw) if sep else None)
 
 
 def _selector(line_no: int, tokens: list[str]) -> dict[str, str]:
     """Decode the words of "[ find k=v ... ]" without the brackets."""
     if not tokens or tokens[0] != "find":
-        raise ExportParseError(line_no, f"a selector other than find: {' '.join(tokens)!r}")
+        raise ExportParseError(line_no, f"a selector other than find: {tokens[0][:20]!r}")
     selector: dict[str, str] = {}
     for token in tokens[1:]:
         key, value = _attribute(line_no, token)
         if value is None:
-            raise ExportParseError(line_no, f"a selector word without a value: {token!r}")
+            raise ExportParseError(line_no, f"a selector word without a value: {token[:40]!r}")
         selector[key] = value
     return selector
 
@@ -220,7 +221,7 @@ def _path(line_no: int, words: list[str]) -> str:
     """Check a menu path such as "/ip firewall filter". Exports write it with spaces, not with slashes."""
     parts = [words[0][1:], *words[1:]]
     if not all(_MENU_WORD.match(part) for part in parts):
-        raise ExportParseError(line_no, f"not a menu path: {' '.join(words)!r}")
+        raise ExportParseError(line_no, f"not a menu path: {' '.join(words)[:60]!r}")
     return "/" + " ".join(parts)
 
 
@@ -238,10 +239,21 @@ def _command(line_no: int, path: str, tokens: list[str]) -> Command:
         rest = rest[end + 1 :]
     elif verb == "set" and rest and "=" not in rest[0]:
         if not _ITEM.match(rest[0]):
-            raise ExportParseError(line_no, f"not an item name: {rest[0]!r}")
+            raise ExportParseError(line_no, f"not an item name: {rest[0][:40]!r}")
         item = rest[0]
         rest = rest[1:]
-    return Command(line_no, path, verb, selector, item, [_attribute(line_no, t) for t in rest])
+    args: list[tuple[str, str | None]] = []
+    for token in rest:
+        key, value = _attribute(line_no, token)
+        if key.startswith("."):
+            # The export omits a prefix that the attribute before has: "local.address=x .role=ibgp" means
+            # "local.role" (RouterOS reports this key in print as-value).
+            previous = args[-1][0] if args else ""
+            if "." not in previous:
+                raise ExportParseError(line_no, f"{key!r} follows an attribute without a prefix")
+            key = previous.rsplit(".", 1)[0] + key
+        args.append((key, value))
+    return Command(line_no, path, verb, selector, item, args)
 
 
 def parse_export(text: str) -> Export:

@@ -36,3 +36,5 @@
 /ip firewall address-list add list=sp address=203.0.113.96 comment="ctlbyte é"
 /ip firewall address-list add list=ctl address=203.0.113.95 comment="bel\07bs\08vt\0Bff\0Cnul-free"
 /ipv6 firewall address-list add list=ctl address=2001:db8::1/128 comment="v6 = equals, comma!"
+/routing bgp instance add name=rdtest as=64500
+/routing bgp connection add name=rdtest instance=rdtest local.address=192.0.2.1 local.role=ibgp remote.address=192.0.2.2 remote.as=64500 output.filter-chain=rdtest-out comment=rdtest
