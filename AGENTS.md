@@ -6,6 +6,9 @@
 - Do not write host names, user names, home paths, real IP or MAC addresses, serial numbers or account names.
   Examples use documentation ranges: `192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24` and `2001:db8::/32`.
   Private ranges (RFC 1918 and `fd00::/8`) are allowed in examples and as lab defaults.
+- Exception: an export in [examples/](examples/README.md) can have addresses outside these ranges. Such an export is a
+  real export that `lab/sanitize-export.py` changed and that the owner of the router read. Do not add an export to
+  `examples/` without these two steps.
 - A lab address range is a parameter, because another site can use the same range on its LAN. The operator sets it
   to a range that the local network does not use.
 - Product names, versions and ISP names are allowed when they are part of the evidence.
