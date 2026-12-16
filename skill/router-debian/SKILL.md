@@ -1,0 +1,64 @@
+---
+name: router-debian
+description: Plan and carry out a one-time migration of a router from MikroTik RouterOS to Debian (nftables, FRR, keepalived, pppd, dhcpcd, ifupdown). Use it to inventory a RouterOS export, translate a RouterOS function to Debian, research a RouterOS or Linux behaviour that a rule card does not cover, write a staged cutover plan, or check a Debian router after a reboot or a failover.
+---
+
+# RouterOS to Debian migration
+
+This skill moves one router from RouterOS to Debian. After the cutover, the Debian files are the source of truth.
+Do not build a model that generates both systems.
+
+## Safety rules
+
+These rules apply in every stage.
+
+1. Export the configuration of a device before you change it. Keep secrets on the device or in a private store.
+2. Change a real device only when the operator asks for that change. A plan, a dry run or a lab is not such a request.
+3. Write secrets as placeholders (`@@NAME@@`). Never print a secret, an `export show-sensitive` file or a key.
+4. Give every claim its source: a command output, a document, a source file or a rule card. Say what was not checked.
+5. A round trip through the same code is not independent evidence. Compare RouterOS and Debian behaviour on real
+   packets, or compare with a published value.
+6. A Debian package can change the system when it is installed. Inspect it before it runs on the router
+   ([checks.md](references/checks.md#package-audit)).
+7. Stop only the processes that you started.
+
+## Stages
+
+Follow [process.md](references/process.md). In short:
+
+| Stage | Output | Device changes |
+|---|---|---|
+| Inventory | A table: function, RouterOS objects, intent, proposed Debian component, open questions | None |
+| Translation | Native Debian files and a deploy manifest, in a repository | None |
+| Lab | Interoperability results (VRRP, routing protocols) on isolated VLANs or namespaces | Lab only |
+| Shadow | Debian runs next to RouterOS with its own WAN session and no gateway role | Debian host |
+| Cutover | RouterOS releases the WAN, Debian takes the gateway role behind a fail-closed gate | Both |
+| After cutover | Reboot test, failover test, checks | As agreed |
+
+## Rule cards
+
+The cards in [references/rules/](references/rules/) record semantic differences and traps. Each card has an evidence
+level ([rule-cards.md](references/rule-cards.md)).
+
+- Before you translate a function, read the cards of its area.
+- If no card covers a function, research it. Read the RouterOS manual for the installed version and the Linux man page
+  or source. Write a new card with level `read`.
+- A card reaches level `lab` or `prod` only from a test or an observation. Record the versions and the date.
+
+| Area | File |
+|---|---|
+| Host and interfaces (sysctl, ifupdown, tunnels) | [host-interfaces.md](references/rules/host-interfaces.md) |
+| VRRP with keepalived and RouterOS | [vrrp.md](references/rules/vrrp.md) |
+| IPv6 router advertisements and failover | [ipv6-ra.md](references/rules/ipv6-ra.md) |
+| PPPoE and DHCPv6 prefix delegation | [pppoe-pd.md](references/rules/pppoe-pd.md) |
+| Firewall and packages that touch it | [firewall-packages.md](references/rules/firewall-packages.md) |
+| FRR | [frr.md](references/rules/frr.md) |
+
+## Translation guidance
+
+- Translate intent, not syntax. A RouterOS rule list often holds workarounds for RouterOS limits. Ask the operator
+  before you drop or merge rules.
+- RouterOS scripts, schedulers and netwatch entries become systemd units, timers or hook scripts. Write each one so that
+  it is idempotent and safe to run at boot.
+- Keep the RouterOS object names in comments of the Debian files when this helps the reviewer.
+- Do not flush the whole nftables ruleset in a router file. Other programs (keepalived, miniupnpd) own their own tables.

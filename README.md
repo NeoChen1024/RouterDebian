@@ -1,0 +1,45 @@
+# RouterDebian
+
+RouterDebian helps an operator move a router from MikroTik RouterOS to Debian in one migration. A language model agent
+uses it as a skill. After the cutover, the Debian files are the only source of truth.
+
+Status: draft. The rule cards come from one migration (RouterOS 7.25.3 to Debian 13, December 2026). The parser and the
+test tools do not exist yet.
+
+## Scope
+
+- One migration, one direction. The project does not generate RouterOS configuration and does not keep a model of the
+  router after the cutover.
+- The target is Debian stable with plain Debian tools: ifupdown, nftables, FRR, keepalived, pppd, dhcpcd and dnsmasq.
+  Other tools are possible when a rule card says why.
+- The output is native configuration that a person can read and change. Linux functions that RouterOS does not have
+  (nftables sets and maps, flowtables, systemd dependencies, dhcpcd hooks) are allowed and expected.
+
+## Method
+
+1. Inventory: read the RouterOS export and list each function with its intent.
+2. Translation: map each function to a Debian component. The rule cards give the known semantic differences.
+3. Verification: static checks, a lab, a shadow run next to the production router, a gated cutover with a rollback
+   path, and failover tests.
+4. After the cutover: run the checks again after each reboot and keep RouterOS as VRRP backup, if one is available.
+
+The agent does the reading, the writing and the planning. A person approves each change to a real device.
+
+## Layout
+
+| Path | Content |
+|---|---|
+| `skill/router-debian/SKILL.md` | The skill: process and safety rules for the agent. |
+| `skill/router-debian/references/process.md` | The migration stages, with their entry and exit conditions. |
+| `skill/router-debian/references/rule-cards.md` | The format and the evidence levels of a rule card. |
+| `skill/router-debian/references/rules/` | Rule cards, one file for each area. |
+| `skill/router-debian/references/checks.md` | Checks before the cutover, after each boot and after a failover. |
+| `docs/prior-art.md` | Existing tools that were examined, and what the project takes from them. |
+
+## Use
+
+Link the skill directory into the skill directory of the agent, for example:
+
+```sh
+ln -s "$PWD/skill/router-debian" ~/.claude/skills/router-debian
+```
