@@ -1,0 +1,49 @@
+# Lab for the differential test
+
+This directory builds the VMs of [differential-test.md](../docs/differential-test.md) on one Linux host with libvirt.
+
+## Design
+
+- Three VMs: `rd-chr` (RouterOS CHR), `rd-deb` (Debian DUT) and `rd-probe` (Debian, sends and receives the cases).
+- `rd-chr` boots with UEFI (OVMF without secure boot) from the fat-chr image
+  (<https://github.com/tikoci/fat-chr>, release `7.25.3`). That image is the official CHR image with its boot
+  partition changed from ext2 to FAT16. In the 7.25.3 images, the partition table and the second partition are
+  the same as in the official image. The Debian VMs boot with BIOS.
+- The Debian VMs get a cloud-init NoCloud seed on a read-only virtio disk. `rd-chr` prints its login prompt on the
+  serial console, and `chr-bootstrap.exp` uses that console.
+- The test links are libvirt `udp` interfaces: point-to-point QEMU sockets on `127.0.0.1`. They do not use a Linux
+  bridge, so the netfilter, conntrack and bridge settings of the host (for example `br_netfilter` from Docker) do not
+  touch the test traffic.
+- The management network `rd-mgmt` is a libvirt bridge with a host address, without DHCP and without DNS. The VMs have
+  static addresses. The host connects to the VMs; the VMs do not get a default route.
+- The VMs have no Internet access. `fetch-debs.sh` downloads Debian packages in a Docker container on the host, and
+  `provision.sh` copies them into the Debian VMs.
+
+| Link | `rd-chr` or `rd-deb` port | `rd-probe` port |
+|---|---|---|
+| A LAN (trunk) | 41011 (`rd-chr` ether2) | 41012 |
+| A WAN | 41021 (`rd-chr` ether3) | 41022 |
+| B LAN (trunk) | 41031 (`rd-deb` second NIC) | 41032 |
+| B WAN | 41041 (`rd-deb` third NIC) | 41042 |
+
+Management addresses: host `.1`, `rd-probe` `.10`, `rd-chr` `.11`, `rd-deb` `.12` in `RD_MGMT_NET` (default
+`192.168.253.0/24`). Set `RD_MGMT_NET` to a range that the local network and the host do not use.
+
+## Use
+
+```sh
+export RD_DIR=/path/to/image/dir          # base/ holds chr-<version>-fat.img.zip and the Debian image
+export RD_SSH_KEY=$HOME/.ssh/id_ed25519.pub
+./fetch-debs.sh                           # Debian packages for the probe and the Debian DUT
+./build.sh                                # network, disks, seeds, VM definitions; starts the VMs
+./provision.sh                            # packages in the Debian VMs, from the local repository
+./chr-bootstrap.exp                       # first login on the CHR console: password, address and SSH key
+```
+
+The VMs log in as `rd` (Debian) and `admin` (CHR) with the key of `RD_SSH_KEY`. `chr-bootstrap.exp` writes the CHR
+admin password to `$RD_DIR/chr-admin-password`. Use `-o UserKnownHostsFile=$RD_DIR/known_hosts` for SSH.
+
+`build.sh` refuses to overwrite a VM or a disk that exists. To start again, remove the VMs with `virsh undefine` and
+the files in `$RD_DIR/vm` and `$RD_DIR/seed` by hand. Use `virsh undefine --nvram rd-chr`, because `rd-chr`
+has a UEFI variable store. Also remove the `rd-mgmt` network, `$RD_DIR/chr-admin-password` and
+`$RD_DIR/known_hosts`. The new VMs have new host keys.

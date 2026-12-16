@@ -5,7 +5,9 @@
 - Files are in English. Use simple technical English (ASD-STE100 writing rules, at about 80 %).
 - Do not write host names, user names, home paths, real IP or MAC addresses, serial numbers or account names.
   Examples use documentation ranges: `192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24` and `2001:db8::/32`.
-  Private ranges (`10.0.0.0/8`, `fd00::/8`) are allowed in examples.
+  Private ranges (RFC 1918 and `fd00::/8`) are allowed in examples and as lab defaults.
+- A lab address range is a parameter, because another site can use the same range on its LAN. The operator sets it
+  to a range that the local network does not use.
 - Product names, versions and ISP names are allowed when they are part of the evidence.
 - Do not copy third-party code or long quotes. Refer to it by URL and version or commit.
 

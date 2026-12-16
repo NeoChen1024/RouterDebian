@@ -1,6 +1,7 @@
 # Differential test of RouterOS and Debian (proposed)
 
-Status: proposed, not built. This document describes the design. Nothing in it is tested.
+Status: the lab of [lab/README.md](../lab/README.md) is built and its links are tested. The cases and the comparison
+are proposed and not built.
 
 The test sends the same packets through a RouterOS router and through the translated Debian router. It compares what
 comes out on the other side. Each difference is a semantic difference or a translation error. The two routers are
@@ -15,20 +16,21 @@ different implementations, so an agreement is independent evidence.
 | Case | One packet or one packet sequence, with an identifier in its payload. |
 | Outcome | What the probe sees for a case: delivered or not, on which side, with which addresses and ports, and any ICMP error. |
 
-## Host and networks
+## Host and links
 
 - One Linux host with KVM and libvirt runs all VMs.
-- Each DUT has its own set of libvirt networks, so both DUTs can run at the same time.
-- The networks are isolated: no `<forward>` element and no `<ip>` element. The host has no address on them, and the
-  host firewall does not see their traffic.
+- Each DUT has its own test links to the probe, so both DUTs can run at the same time.
+- A test link is a point-to-point QEMU UDP socket on `127.0.0.1`. It does not use a Linux bridge, so the
+  netfilter, conntrack and bridge settings of the host do not touch the test traffic.
+- A separate management network connects the host to the VMs. It does not carry test traffic.
 
 ```
-            set A (RouterOS)                        set B (Debian)
- probe ── rdA-lan1 ── CHR ── rdA-wan ── probe   probe ── rdB-lan1 ── Debian ── rdB-wan ── probe
- probe ── rdA-lan2 ──┘                          probe ── rdB-lan2 ──┘
+            set A (RouterOS)                     set B (Debian)
+ probe ── A LAN ── CHR ── A WAN ── probe    probe ── B LAN ── Debian ── B WAN ── probe
 ```
 
-- The number of LAN networks follows the zones of the configuration under test.
+- The LAN link is a VLAN trunk, so one link can carry the zones of the configuration under test.
+- [lab/README.md](../lab/README.md) gives the ports, the addresses and the build steps.
 
 ## VMs
 

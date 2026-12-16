@@ -1,0 +1,60 @@
+#!/usr/bin/expect -f
+# First login on the serial console of rd-chr: set the admin password, the management address and the SSH key.
+# The CHR image has the user "admin" with an empty password and asks for a new password at the first login.
+# The new password goes to $RD_DIR/chr-admin-password (mode 600), not to the repository.
+# Environment: RD_DIR, RD_SSH_KEY, optional RD_MGMT_NET (first three octets, default 192.168.253).
+set timeout 30
+foreach v {RD_DIR RD_SSH_KEY} {
+	if {![info exists env($v)]} { puts stderr "chr-bootstrap.exp: set $v"; exit 1 }
+}
+set net [expr {[info exists env(RD_MGMT_NET)] ? $env(RD_MGMT_NET) : "192.168.253"}]
+set pwfile "$env(RD_DIR)/chr-admin-password"
+if {[file exists $pwfile]} { puts stderr "chr-bootstrap.exp: $pwfile exists; the CHR is bootstrapped already"; exit 1 }
+set f [open $env(RD_SSH_KEY)]; set key [string trim [read $f]]; close $f
+set pw [exec openssl rand -hex 16]
+
+proc fail {msg} { puts stderr "\nchr-bootstrap.exp: $msg"; exit 1 }
+
+spawn virsh -c qemu:///system console rd-chr --force
+expect "Escape character" {} timeout { fail "no console" }
+send "\r"
+# "+ct" turns off colours and terminal detection (recalled, not read in the RouterOS manual).
+expect -re "Login: ?$" { send "admin+ct\r" } timeout { fail "no login prompt" }
+expect -re "Password: ?$" { send "\r" } timeout { fail "no password prompt" }
+expect {
+	-re {software license\? \[Y/n\]: ?} { send "n\r"; exp_continue }
+	-re {new password> ?$} {
+		# RouterOS 7.25.3 draws this prompt twice, so expect matches it twice. Ctrl-C skips the forced change;
+		# a command below sets the password.
+		after 2000; send "\003"; exp_continue
+	}
+	-re {\] > ?$} {}
+	"Login failed" { fail "login failed" }
+	timeout { fail "no CLI prompt after the login" }
+}
+# Save the password before RouterOS gets it, so that it is never lost.
+set f [open $pwfile {WRONLY CREAT EXCL} 0600]; puts $f $pw; close $f
+# The console echoes the command, so the password command is not logged.
+log_user 0
+send "/user set \[find name=admin\] password=\"$pw\"\r"
+expect -re {\] > ?$} {} timeout { log_user 1; fail "no prompt after the password command" }
+log_user 1
+# The first interface (ether1) is the management NIC; build.sh gives it the MAC address 52:54:00:4c:01:00.
+foreach cmd [list \
+	"/interface ethernet print terse" \
+	"/ip address add address=$net.11/24 interface=\[/interface ethernet find mac-address=52:54:00:4C:01:00\]" \
+	"/user ssh-keys add user=admin key=\"$key\"" \
+	"/ip address print terse" \
+	"/user ssh-keys print terse" \
+	"/quit"] {
+	send "$cmd\r"
+	expect {
+		-re {(failure|syntax error|expected|bad command|invalid)[^\r\n]*} { fail "RouterOS refused: $cmd" }
+		-re {\] > ?$} {}
+		-re "Login: ?$" {}
+		timeout { fail "no prompt after: $cmd" }
+	}
+}
+send "\035"
+expect eof
+puts "\nchr-bootstrap.exp: done; try: ssh admin@$net.11"

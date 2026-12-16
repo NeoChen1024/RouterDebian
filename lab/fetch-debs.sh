@@ -1,0 +1,22 @@
+#!/bin/sh
+# Make a local apt repository with the packages that the lab VMs need, with their dependencies, in a container of
+# the same Debian release. The VMs have no Internet access. provision.sh copies the repository into each Debian VM and
+# apt then installs only what is missing; packages of the image are not downgraded by a dpkg -i of every file.
+set -eu
+: "${RD_DIR:?set RD_DIR to the image directory}"
+release=${RD_RELEASE:-trixie}
+out=$RD_DIR/debs
+mkdir -p "$out"
+
+# Probe: packet tools. DUT: router components of the translated configuration.
+pkgs="python3-scapy tcpdump nftables conntrack ifupdown iproute2"
+
+docker run --rm -v "$out:/out" "debian:$release" sh -c "
+	set -e
+	apt-get update -qq
+	apt-get install -y -qq --download-only --no-install-recommends $pkgs >/dev/null
+	cp /var/cache/apt/archives/*.deb /out/
+	apt-get install -y -qq --no-install-recommends dpkg-dev >/dev/null
+	cd /out && dpkg-scanpackages . /dev/null 2>/dev/null | gzip -9 > Packages.gz
+	chown -R $(id -u):$(id -g) /out"
+ls "$out"/*.deb | wc -l
