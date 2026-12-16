@@ -105,6 +105,16 @@ class GeneratorTests(unittest.TestCase):
     def test_stable_output(self):
         self.assertEqual(_run(["ether2", "ether3"])[0], self.cases)
 
+    def test_first_serial_changes_only_the_serial_ports(self):
+        cases, _ = generate(parse_export(EXPORT), ["ether2", "ether3"], 1000)
+        other = {c["id"]: c for c in cases}
+        self.assertEqual(other.keys(), self.cases.keys())
+        changed = [i for i in other if other[i]["packet"]["sport"] != self.cases[i]["packet"]["sport"]]
+        self.assertTrue(changed)
+        for i in changed:
+            self.assertEqual(other[i]["packet"]["sport"], self.cases[i]["packet"]["sport"] + 1000)
+            self.assertEqual(other[i]["packet"]["dst"], self.cases[i]["packet"]["dst"])
+
 
 if __name__ == "__main__":
     unittest.main()

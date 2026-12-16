@@ -1,8 +1,8 @@
-# Differential test of RouterOS and Debian (proposed)
+# Differential test of RouterOS and Debian
 
-Status: the lab of [lab/README.md](../lab/README.md) is built and its links are tested. The single-packet cases of
-the filter menus and the connection-state sequences are built. The other cases and the comparison are proposed and
-not built.
+Status: the lab of [lab/README.md](../lab/README.md) is built. The cases of the filter menus are built. The
+comparison of the filter decisions is built and tested on a synthetic rule set. The outcome that the probe observes,
+the random cases and the cases of the other menus are proposed and not built.
 
 The test sends the same packets through a RouterOS router and through the translated Debian router. It compares what
 comes out on the other side. Each difference is a semantic difference or a translation error. The two routers are
@@ -16,6 +16,7 @@ different implementations, so an agreement is independent evidence.
 | Probe | The VM that sends and receives the test packets on all sides of a DUT. |
 | Case | One packet or one packet sequence, with an identifier in its payload. |
 | Outcome | What the probe sees for a case: delivered or not, on which side, with which addresses and ports, and any ICMP error. |
+| Decision | The action of the terminal filter rule that counted the packet (accept, drop or reject), and that rule. |
 
 ## Host and links
 
@@ -69,16 +70,29 @@ NAT, mangle and raw menus.
 
 ## Comparison
 
-- The probe records the outcome of each case on each DUT.
-- The report lists each case with a different outcome, with the RouterOS rule and the Debian rule that matched, if
-  the counters or the trace show them (`/ip firewall ... print stats`, `nft monitor trace`).
+The comparison uses the decision of each DUT, not the outcome. The probe NICs have no addresses and do not answer ARP
+or neighbour solicitations, so a DUT cannot send a forwarded packet to the probe.
+
+- `lab/check-cases.py` sends each case to one DUT and reads the rule counters. On RouterOS it reads
+  `print stats`. On Debian it reads the counters of `nft -j list ruleset`.
+- An nftables rule has the comment of its RouterOS rule. The script uses the comment to find the RouterOS rule. A
+  translation can also have rules without a RouterOS rule.
+- The action of the Debian decision comes from the nftables rule, not from the RouterOS rule. A wrong action in the
+  translation is a difference.
+- `lab/compare-results.py` lists each case with a different action, a different rule or a different verdict.
 - The operator decides for each difference: a translation error, an intended change, or a known difference that a
   rule card records.
 
+Proposed: the probe records the outcome of each case. This needs static neighbour entries on the DUTs or an ARP and
+neighbour responder on the probe.
+
 ## Limits
 
+- The cases come from the RouterOS rules. If the translation accepts a packet that no RouterOS rule mentions, a case
+  finds it only by chance.
+- A condition with a list of values (`dst-port=53,123`) gets a match case for one value only.
 - The WAN is a plain Ethernet network at first. PPPoE, DHCPv6 prefix delegation and IPv6 RAs come later.
-- Hardware offload, FastTrack and flowtables are not compared. Only the outcome of single packets is compared.
+- Hardware offload, FastTrack and flowtables are not compared. Only the decision for the tested packet of a case is compared.
 - Timeouts of connection tracking are compared only if a case waits for them.
 
 ## Data

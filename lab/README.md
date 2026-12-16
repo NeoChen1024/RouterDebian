@@ -45,8 +45,8 @@ admin password to `$RD_DIR/chr-admin-password`. Use `-o UserKnownHostsFile=$RD_D
 
 ## Check of the case generator
 
-`check-cases.py` checks the cases of `routerdebian cases` against the rule counters of `rd-chr`. For each case it
-resets the counters, sends the packet from `rd-probe` (`send-cases.py`, scapy) and reads the counters.
+`check-cases.py` checks the cases of `routerdebian cases` against the rule counters of `rd-chr` or `rd-deb`. For each
+case it resets the counters, sends the packet from `rd-probe` (`send-cases.py`, scapy) and reads the counters.
 
 - A match case passes if the counter of its rule rises.
 - A miss case passes if the counter of its rule stays at zero and a later rule counts the packet.
@@ -55,18 +55,44 @@ resets the counters, sends the packet from `rd-probe` (`send-cases.py`, scapy) a
   "setup blocked", because the tested packet would not have its connection state.
 - If an earlier and a later rule both count, a second packet counted too. The script sends the case again, at most
   three times, and then reports "ambiguous".
-- Before the cases, the script reads the counters without a packet. Rules that count then (the management rule
-  counts the SSH traffic of the check) are left out of the verdicts.
+- If two terminal rules count, a second packet counted too. The script also sends the case again in this case.
+- Before the cases, the script reads the counters three times without a packet. Rules that count each time (the
+  management rule counts the SSH traffic of the check) are left out of the verdicts. A case for such a rule is "noisy".
+- Before the cases, the script deletes the connections of the router (`/ip firewall connection remove`,
+  `conntrack -F`).
+
+Each result also has the decision of the router: the action of the terminal rule that counted the packet
+([differential-test.md](../docs/differential-test.md#comparison)).
+
+A TCP socket of the router can stay open after a run. For example, the SSH server sends SYN-ACK again for about one
+minute, and each SYN-ACK makes a new connection. Thus, a second run on the same router uses other source ports: make
+the cases again with `routerdebian cases --first-serial 1000`.
 
 ```sh
 ssh rd@<probe> 'for i in enp2s0 enp3s0; do sudo sysctl -qw net.ipv6.conf.$i.disable_ipv6=1; sudo ip link set $i up; done'
 # import firewall-lab.rsc on rd-chr, then export the router to router.rsc
 ../.venv/bin/routerdebian cases --interfaces ether2,ether3 router.rsc > cases.jsonl
 ../.venv/bin/python check-cases.py router.rsc cases.jsonl --router admin@<chr> --probe rd@<probe> \
-    --links ether2=enp2s0,ether3=enp3s0 --ssh-option=-oUserKnownHostsFile=$RD_DIR/known_hosts
+    --links ether2=enp2s0,ether3=enp3s0 --ssh-option=-oUserKnownHostsFile=$RD_DIR/known_hosts > routeros.jsonl
 ```
 
 The probe NICs have no addresses and no IPv6, so the probe kernel sends no packets that the counters count.
+
+## Debian DUT and comparison
+
+`firewall-lab.nft` is a translation of `firewall-lab.rsc` by hand. `deb-dut.sh` gives `rd-deb` the addresses, the
+routes and the forwarding settings of `rd-chr`, and loads the nftables file. The configuration is not persistent.
+
+```sh
+ssh rd@<probe> 'for i in enp4s0 enp5s0; do sudo sysctl -qw net.ipv6.conf.$i.disable_ipv6=1; sudo ip link set $i up; done'
+scp deb-dut.sh firewall-lab.nft rd@<deb>: && ssh rd@<deb> 'sudo sh deb-dut.sh firewall-lab.nft'
+../.venv/bin/python check-cases.py router.rsc cases.jsonl --dut nftables --router rd@<deb> --probe rd@<probe> \
+    --dut-interfaces ether2=enp2s0,ether3=enp3s0 --links ether2=enp4s0,ether3=enp5s0 \
+    --ssh-option=-oUserKnownHostsFile=$RD_DIR/known_hosts > debian.jsonl
+../.venv/bin/python compare-results.py routeros.jsonl debian.jsonl
+```
+
+`routeros.jsonl` is the output of the `rd-chr` run above, with the same `cases.jsonl`.
 
 ## Start again
 

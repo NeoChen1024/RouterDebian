@@ -1,4 +1,4 @@
-"""Check the cases of "routerdebian cases" against the rule counters of a RouterOS lab router.
+"""Send the cases of "routerdebian cases" through a lab router and read its rule counters.
 
 For each case the script resets the counters of the filter menu, sends the packet from the probe and reads the
 counters. A "match" case passes if the counter of its rule rises. A "miss" case passes if that counter stays at zero
@@ -6,7 +6,11 @@ and another rule counts the packet.
 A match case whose packet an earlier rule takes is "shadowed". The counters are the reference, so this check does not
 depend on the generator's own matcher model.
 
-Run it with the repository .venv. The export must be the configuration that is loaded on the router.
+The router is the RouterOS router of the export (--dut routeros) or a Debian router with nftables (--dut nftables).
+An nftables rule is mapped to the RouterOS rule that has its comment as comment. The "action" of a result is the
+action of the terminal rule that counted the packet, as the router under test has it.
+
+Run it with the repository .venv. The export must be the configuration that is loaded on the RouterOS router.
 Results go to stdout as JSON lines; the summary goes to stderr.
 """
 
@@ -21,7 +25,10 @@ import click
 from routerdebian.rsc import parse_export
 
 BLOCKING = {"drop", "reject", "tarpit"}
-TERMINAL = {"accept", "drop", "reject", "tarpit", "return", "jump", "fasttrack-connection"}
+# Actions that end the evaluation of the packet in the filter.
+FINAL = {"accept", "drop", "reject", "tarpit", "fasttrack-connection"}
+NFT_FAMILY = {"/ip firewall filter": "ip", "/ipv6 firewall filter": "ip6"}
+NFT_VERDICTS = ("accept", "drop", "reject", "jump", "goto", "return")
 
 
 class Ssh:
@@ -34,19 +41,82 @@ class Ssh:
         return result.stdout.replace("\r", "")
 
 
+class RouterOs:
+    """Counters of a RouterOS router. A rule is (export line, chain, action)."""
+
+    def __init__(self, ssh: Ssh, lines_of: dict, chain_of: dict, actions: dict):
+        self.ssh, self.lines_of, self.chain_of, self.actions = ssh, lines_of, chain_of, actions
+
+    def macs(self) -> dict[str, str]:
+        return {
+            i["name"]: i["mac-address"]
+            for i in json.loads(self.ssh.run(":put [:serialize to=json [/interface ethernet print as-value]]"))
+        }
+
+    def flush(self) -> None:
+        self.ssh.run("/ip firewall connection remove [find]; /ipv6 firewall connection remove [find]")
+
+    def reset(self, menu: str) -> None:
+        self.ssh.run(f"{menu} reset-counters-all")
+
+    def counted(self, menu: str) -> list[tuple]:
+        stats = json.loads(self.ssh.run(f":put [:serialize to=json [{menu} print stats as-value]]"))
+        static = [s for s in stats if not s.get("dynamic")]
+        if len(static) != len(self.lines_of[menu]):
+            raise SystemExit(f"check-cases: {menu} on the router does not match the export")
+        return [
+            (line, self.chain_of[(menu, line)], self.actions[(menu, line)])
+            for line, s in zip(self.lines_of[menu], static)
+            if s.get("packets", 0) > 0
+        ]
+
+
+class Nftables:
+    """Counters of a Debian router. A rule is (export line or "nft:<chain>:<handle>", chain, nftables verdict)."""
+
+    def __init__(self, ssh: Ssh, line_of_comment: dict, interfaces: dict[str, str]):
+        self.ssh, self.line_of_comment, self.interfaces = ssh, line_of_comment, interfaces
+
+    def macs(self) -> dict[str, str]:
+        address = {i["ifname"]: i["address"] for i in json.loads(self.ssh.run("ip -j link show"))}
+        return {name: address[dut_name] for name, dut_name in self.interfaces.items()}
+
+    def flush(self) -> None:
+        self.ssh.run("sudo /usr/sbin/conntrack -F && sudo /usr/sbin/conntrack -F -f ipv6")
+
+    def reset(self, menu: str) -> None:
+        self.ssh.run(f"sudo /usr/sbin/nft reset rules {NFT_FAMILY[menu]} >/dev/null")
+
+    def counted(self, menu: str) -> list[tuple]:
+        family = NFT_FAMILY[menu]
+        hits = []
+        for item in json.loads(self.ssh.run(f"sudo /usr/sbin/nft -j list ruleset {family}"))["nftables"]:
+            rule = item.get("rule")
+            if not rule:
+                continue
+            packets = sum(e["counter"]["packets"] for e in rule["expr"] if "counter" in e)
+            if packets == 0:
+                continue
+            verdicts = [v for e in rule["expr"] for v in NFT_VERDICTS if v in e]
+            label = self.line_of_comment.get((menu, rule.get("comment")), f"nft:{rule['chain']}:{rule['handle']}")
+            hits.append((label, rule["chain"], verdicts[-1] if verdicts else "continue"))
+        return hits
+
+
 @click.command()
 @click.argument("export", type=click.Path(exists=True, dir_okay=False))
 @click.argument("cases", type=click.File("r"))
-@click.option("--router", required=True, help="SSH target of the RouterOS router.")
+@click.option("--router", required=True, help="SSH target of the router under test.")
+@click.option("--dut", type=click.Choice(["routeros", "nftables"]), default="routeros", help="The kind of router under test.")
+@click.option("--dut-interfaces", help="nftables: RouterOS interface to Debian interface, for example ether2=enp2s0.")
 @click.option("--probe", required=True, help="SSH target of the probe.")
-@click.option("--links", required=True, help="Router interface to probe NIC, for example ether2=enp2s0,ether3=enp3s0.")
+@click.option("--links", required=True, help="RouterOS interface to probe NIC, for example ether2=enp2s0,ether3=enp3s0.")
 @click.option("--ssh-option", "ssh_options", multiple=True, help="An option for ssh, for example -oBatchMode=yes.")
 @click.option("--settle", default=0.3, help="Seconds between the packet and the counter read.")
-def main(export, cases, router, probe, links, ssh_options, settle) -> None:
+def main(export, cases, router, dut, dut_interfaces, probe, links, ssh_options, settle) -> None:
     # A short socket path: a Unix socket path has a length limit of about 100 bytes.
     control = ["-oControlMaster=auto", "-oControlPersist=120", f"-oControlPath=/run/user/{os.getuid()}/rd-ssh-%C"]
     options = [*ssh_options, *control]
-    chr_ssh = Ssh(router, options)
     link_map = dict(item.split("=", 1) for item in links.split(","))
 
     parsed = parse_export(Path(export).read_bytes().decode("utf-8", "surrogateescape"))
@@ -56,10 +126,19 @@ def main(export, cases, router, probe, links, ssh_options, settle) -> None:
     actions = {(c.path, c.line): c.get("action", "accept") for c in parsed.commands}
     chain_of = {(c.path, c.line): c.get("chain", "") for c in parsed.commands}
 
-    macs = {
-        i["name"]: i["mac-address"]
-        for i in json.loads(chr_ssh.run(":put [:serialize to=json [/interface ethernet print as-value]]"))
-    }
+    if dut == "routeros":
+        router_counters = RouterOs(Ssh(router, options), lines_of, chain_of, actions)
+    else:
+        if not dut_interfaces:
+            raise click.UsageError("--dut nftables needs --dut-interfaces")
+        line_of_comment = {}
+        for c in parsed.commands:
+            if c.path in lines_of and c.verb == "add" and c.get("comment"):
+                if (c.path, c.get("comment")) in line_of_comment:
+                    raise SystemExit(f"check-cases: two rules of {c.path} have the same comment")
+                line_of_comment[(c.path, c.get("comment"))] = c.line
+        router_counters = Nftables(Ssh(router, options), line_of_comment, dict(i.split("=", 1) for i in dut_interfaces.split(",")))
+    macs = router_counters.macs()
 
     sender_path = Path(__file__).with_name("send-cases.py")
     subprocess.run(["scp", "-q", *options, str(sender_path), f"{probe}:send-cases.py"], check=True)
@@ -67,17 +146,18 @@ def main(export, cases, router, probe, links, ssh_options, settle) -> None:
         ["ssh", *options, probe, "sudo python3 -u send-cases.py"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
     )
 
-    # Rules that count without a test packet, for example the management rule that counts the SSH traffic of this
-    # check. They are left out of every verdict.
-    noise: dict[str, set[int]] = {}
-    for menu, lines in lines_of.items():
-        chr_ssh.run(f"{menu} reset-counters-all")
-        time.sleep(settle)
-        stats = [
-            s for s in json.loads(chr_ssh.run(f":put [:serialize to=json [{menu} print stats as-value]]")) if not s.get("dynamic")
-        ]
-        noise[menu] = {line for line, s in zip(lines, stats) if s.get("packets", 0) > 0}
-    click.echo(f"check-cases: rules with background traffic: {sorted(n for v in noise.values() for n in v)}", err=True)
+    # Rules that count in each of three samples without a test packet, for example the management rule that counts
+    # the SSH traffic of this check. They are left out of every verdict. A rule that counts only sometimes is not left
+    # out: if it counts during a case, two terminal rules count and the case is sent again.
+    noise: dict[str, set] = {}
+    for menu in lines_of:
+        samples = []
+        for _ in range(3):
+            router_counters.reset(menu)
+            time.sleep(settle)
+            samples.append({label for label, _, _ in router_counters.counted(menu)})
+        noise[menu] = set.intersection(*samples)
+    click.echo(f"check-cases: rules with background traffic: {sorted(str(n) for v in noise.values() for n in v)}", err=True)
 
     def transmit(case_id: str, family: int, ingress: str, packet: dict) -> None:
         request = {"id": case_id, "nic": link_map[ingress], "dst_mac": macs[ingress], "family": family, "packet": packet}
@@ -86,19 +166,15 @@ def main(export, cases, router, probe, links, ssh_options, settle) -> None:
         if sender.stdout.readline().strip() != f"sent {case_id}":
             raise SystemExit(f"check-cases: the probe did not send {case_id}")
 
-    def send(case: dict, packets: list[tuple[str, dict]]) -> list[int]:
-        """Reset the counters, send packets and return the lines of the rules that counted."""
+    def send(case: dict, packets: list[tuple[str, dict]]) -> list[tuple]:
+        """Reset the counters, send packets and return the rules that counted, as (label, chain, action)."""
         menu = case["rule"]["menu"]
-        chr_ssh.run(f"{menu} reset-counters-all")
+        router_counters.reset(menu)
         for ingress, packet in packets:
             transmit(case["id"], case["family"], ingress, packet)
             time.sleep(0.05)
         time.sleep(settle)
-        stats = json.loads(chr_ssh.run(f":put [:serialize to=json [{menu} print stats as-value]]"))
-        static = [s for s in stats if not s.get("dynamic")]
-        if len(static) != len(lines_of[menu]):
-            raise SystemExit(f"check-cases: {menu} on the router does not match the export")
-        return [line for line, s in zip(lines_of[menu], static) if s.get("packets", 0) > 0 and line not in noise[menu]]
+        return [hit for hit in router_counters.counted(menu) if hit[0] not in noise[menu]]
 
     counts: dict[str, int] = {}
     for raw in cases:
@@ -113,23 +189,35 @@ def main(export, cases, router, probe, links, ssh_options, settle) -> None:
         if any(ingress not in link_map for ingress in [case["ingress"]] + [i for i, _ in setup]):
             verdict = "skipped"
             detail["reason"] = "an ingress has no probe link"
-        elif setup and (blocked := [n for n in send(case, setup) if actions[(menu, n)] in BLOCKING]):
+        elif target in noise[menu]:
+            verdict = "noisy"
+            detail["reason"] = "the rule counts background traffic"
+        elif setup and (blocked := [label for label, _, action in send(case, setup) if action in BLOCKING]):
             # The packets that open the connection did not pass, so the tested packet would not have its state.
             verdict = "setup blocked"
             detail["setup_counted_lines"] = blocked
         else:
             for attempt in range(1, 4):
-                hit = send(case, [(case["ingress"], case["packet"])])
-                on_path = [n for n in hit if chain_of[(menu, n)] in chains]
+                hits = send(case, [(case["ingress"], case["packet"])])
+                hit = [label for label, _, _ in hits]
+                # A rule that the export does not have (label "nft:...") has no position, so it is on the path but is
+                # neither earlier nor later than the rule under test.
+                on_path = [label for label, chain, _ in hits if chain in chains]
+                lines = [(label, action) for label, chain, action in hits if chain in chains and isinstance(label, int)]
                 # An earlier rule that ends the evaluation: the packet did not reach the rule under test.
-                earlier = [n for n in on_path if n < target and actions[(menu, n)] in TERMINAL - {"jump", "return"}]
-                later = [n for n in on_path if n > target]
-                # An earlier and a later rule both counted: a second packet (background traffic) counted too.
-                if not (earlier and later):
+                earlier = [n for n, action in lines if n < target and action in FINAL]
+                later = [n for n, _ in lines if n > target]
+                final = [(label, action) for label, chain, action in hits if chain in chains and action in FINAL]
+                # One packet ends at one rule. If an earlier and a later rule both counted, or two terminal rules
+                # counted, a second packet (background traffic) counted too.
+                if not (earlier and later) and len(final) < 2:
                     break
-            detail["counted_lines"] = hit
+            # The decision of the router: the action of the one terminal rule that counted the packet.
+            detail["action"] = final[0][1] if len(final) == 1 else "none" if not final else "several"
+            detail["action_rule"] = final[0][0] if len(final) == 1 else None
+            detail["counted"] = hit
             detail["attempts"] = attempt
-            if earlier and later:
+            if (earlier and later) or len(final) > 1:
                 verdict = "ambiguous"
             elif case["variant"].startswith("match"):
                 verdict = "pass" if target in hit else "shadowed" if earlier else "fail"

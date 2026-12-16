@@ -1,0 +1,99 @@
+#!/usr/sbin/nft -f
+# Translation of firewall-lab.rsc for rd-deb, written by hand.
+# mgmt is the management NIC, enp2s0 is link "B LAN" and enp3s0 is link "B WAN".
+# Table "ip filter" is "/ip firewall filter" and table "ip6 filter" is "/ipv6 firewall filter". Two tables, not one
+# inet table, so that a rule without an address family cannot apply to the other family.
+# Each rule has a counter and the comment of its RouterOS rule: check-cases.py finds the RouterOS rule by the comment.
+
+destroy table ip filter
+destroy table ip6 filter
+
+table ip filter {
+	set LAN {
+		type ifname
+		elements = { "enp2s0" }
+	}
+	set WAN {
+		type ifname
+		elements = { "enp3s0" }
+	}
+	# RouterOS: include=LAN.
+	set INTERNAL {
+		type ifname
+		elements = { "enp2s0" }
+	}
+	set trusted {
+		type ipv4_addr
+		flags interval
+		elements = { 192.0.2.16/28, 192.0.2.100-192.0.2.110 }
+	}
+	set blocked {
+		type ipv4_addr
+		flags interval
+		elements = { 203.0.113.0/24 }
+	}
+
+	chain input {
+		type filter hook input priority filter; policy accept;
+		iifname "mgmt" counter accept comment "mgmt"
+		ct state established,related counter accept comment "est"
+		iifname @LAN icmp type echo-request icmp code 0 counter accept comment "ping"
+		iifname @INTERNAL ip saddr @trusted tcp dport 22 counter accept comment "ssh"
+		iifname @WAN udp dport { 53, 123 } counter drop comment "wan-udp"
+		iifname @LAN counter jump lan-in comment "to-lan-in"
+		iifname @LAN ip protocol vrrp counter accept comment "vrrp"
+		counter drop comment "input-drop"
+	}
+
+	chain lan-in {
+		tcp dport 8000-8080 counter accept comment "web-range"
+		ip saddr 192.0.2.200-192.0.2.210 counter drop comment "bad-range"
+		counter return comment "back"
+	}
+
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		ct state invalid counter drop comment "fwd-invalid"
+		ct state related counter accept comment "fwd-rel"
+		ct state established,untracked counter accept comment "fwd-est"
+		iifname @WAN ip saddr @blocked counter drop comment "blocked"
+		iifname "enp3s0" ip daddr 192.0.2.80 tcp dport 443 ct state new counter accept comment "dnat-like"
+		iifname "enp3s0" ip daddr != 192.0.2.0/25 ip protocol udp counter drop comment "udp-high"
+		iifname @LAN oifname @WAN counter accept comment "lan-out"
+		counter drop comment "fwd-drop"
+	}
+}
+
+table ip6 filter {
+	set LAN {
+		type ifname
+		elements = { "enp2s0" }
+	}
+	set WAN {
+		type ifname
+		elements = { "enp3s0" }
+	}
+	set trusted6 {
+		type ipv6_addr
+		flags interval
+		elements = { 2001:db8:1::10/124 }
+	}
+
+	chain input {
+		type filter hook input priority filter; policy accept;
+		iifname "mgmt" counter accept comment "mgmt6"
+		iifname @LAN icmpv6 type echo-request icmpv6 code 0 counter accept comment "ping6"
+		ip6 saddr @trusted6 tcp dport 22 counter accept comment "ssh6"
+		counter drop comment "input-drop6"
+	}
+
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		ct state related counter accept comment "fwd-rel6"
+		ct state established counter accept comment "fwd-est6"
+		iifname @WAN ip6 daddr 2001:db8:1::80 tcp dport 80 counter accept comment "web6"
+		iifname @LAN udp sport 5000-5010 counter accept comment "udp6-out"
+		iifname @LAN oifname @WAN counter accept comment "lan-out6"
+		counter drop comment "fwd-drop6"
+	}
+}
