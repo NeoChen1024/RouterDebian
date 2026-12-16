@@ -1,7 +1,8 @@
 # Differential test of RouterOS and Debian (proposed)
 
 Status: the lab of [lab/README.md](../lab/README.md) is built and its links are tested. The single-packet cases of
-the filter menus are built. The other cases and the comparison are proposed and not built.
+the filter menus and the connection-state sequences are built. The other cases and the comparison are proposed and
+not built.
 
 The test sends the same packets through a RouterOS router and through the translated Debian router. It compares what
 comes out on the other side. Each difference is a semantic difference or a translation error. The two routers are
@@ -48,10 +49,23 @@ different implementations, so an agreement is independent evidence.
 - Add random cases from the address and port space of the configuration.
 - The payload holds the case identifier, so a rewritten packet can still be matched to its case.
 
-`routerdebian cases` makes the single-packet cases of the filter menus (`python-src/routerdebian/cases.py`). It gives
-each rule a status: covered, partly covered, not covered (with the reason), disabled or unreachable. The rule
-counters of a RouterOS lab router check the cases ([lab/README.md](../lab/README.md#check-of-the-case-generator)).
-Sequences, random cases, NAT, mangle and raw are not built.
+`routerdebian cases` makes the cases of the filter menus (`python-src/routerdebian/cases.py`). It gives each rule a
+status: covered, partly covered, not covered (with the reason), disabled or unreachable. The rule counters of a
+RouterOS lab router check the cases ([lab/README.md](../lab/README.md#check-of-the-case-generator)).
+
+A rule with `connection-state` gets one match case for each state that it accepts. The setup packets of a case put
+the tested packet in its state:
+
+| State | Setup packets | Tested packet |
+|---|---|---|
+| new | none | the first packet of a connection |
+| established, forward | the opposite packet from the other side (TCP SYN, UDP, ICMP echo request) | its first reply |
+| established, input | an ICMP echo request; the router replies | the same echo request again |
+| related, forward | a UDP packet from the other side | an ICMP destination-unreachable error that quotes it |
+| invalid | none | a TCP packet with the flags SYN and FIN |
+
+The generator does not make cases for `untracked`, for related packets to the router, for random cases, or for the
+NAT, mangle and raw menus.
 
 ## Comparison
 

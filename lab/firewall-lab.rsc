@@ -27,7 +27,9 @@
 /ip firewall filter add chain=lan-in action=drop src-address=192.0.2.200-192.0.2.210 comment=bad-range
 /ip firewall filter add chain=lan-in action=return comment=back
 /ip firewall filter add chain=input action=drop comment=input-drop
-/ip firewall filter add chain=forward action=accept connection-state=established,related,untracked comment=fwd-est
+/ip firewall filter add chain=forward action=drop connection-state=invalid comment=fwd-invalid
+/ip firewall filter add chain=forward action=accept connection-state=related comment=fwd-rel
+/ip firewall filter add chain=forward action=accept connection-state=established,untracked comment=fwd-est
 /ip firewall filter add chain=forward action=drop src-address-list=blocked in-interface-list=WAN comment=blocked
 /ip firewall filter add chain=forward action=accept protocol=tcp dst-port=443 dst-address=192.0.2.80 in-interface=ether3 connection-state=new comment=dnat-like
 /ip firewall filter add chain=forward action=drop protocol=udp in-interface=ether3 dst-address=!192.0.2.0/25 comment=udp-high
@@ -37,6 +39,9 @@
 /ipv6 firewall filter add chain=input action=accept protocol=icmpv6 icmp-options=128:0 in-interface-list=LAN comment=ping6
 /ipv6 firewall filter add chain=input action=accept protocol=tcp dst-port=22 src-address-list=trusted6 comment=ssh6
 /ipv6 firewall filter add chain=input action=drop comment=input-drop6
+/ipv6 firewall filter add chain=forward action=accept connection-state=related comment=fwd-rel6
+/ipv6 firewall filter add chain=forward action=accept connection-state=established comment=fwd-est6
 /ipv6 firewall filter add chain=forward action=accept protocol=tcp dst-port=80 dst-address=2001:db8:1::80/128 in-interface-list=WAN comment=web6
 /ipv6 firewall filter add chain=forward action=accept protocol=udp src-port=5000-5010 in-interface-list=LAN comment=udp6-out
+/ipv6 firewall filter add chain=forward action=accept in-interface-list=LAN out-interface-list=WAN comment=lan-out6
 /ipv6 firewall filter add chain=forward action=drop comment=fwd-drop6

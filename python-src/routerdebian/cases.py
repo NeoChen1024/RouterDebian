@@ -32,6 +32,14 @@ PORT_KEYS = {"src-port": "sport", "dst-port": "dport"}
 PROTOCOLS = {"icmp": 1, "igmp": 2, "tcp": 6, "udp": 17, "gre": 47, "icmpv6": 58, "ospf": 89, "vrrp": 112, "sctp": 132}
 PORT_PROTOCOLS = ("tcp", "udp")
 
+# Connection states of a connection-state matcher, in the order the generator tries them.
+STATES = ("new", "established", "related", "invalid", "untracked")
+# ICMP types: echo request and echo reply, and a destination-unreachable error (port unreachable / for IPv6 port
+# unreachable), for each family.
+ECHO_REQUEST = {4: (8, 0), 6: (128, 0)}
+ECHO_REPLY = {4: (0, 0), 6: (129, 0)}
+PORT_UNREACHABLE = {4: (3, 3), 6: (1, 4)}
+
 DEFAULT_SPORT = 40000
 DEFAULT_DPORT = 33434
 # Addresses outside every network of the export, for a source or destination behind a default route.
@@ -60,7 +68,7 @@ class Condition:
     outside: list = field(default_factory=list)
 
     def matches(self, value) -> bool:
-        if self.target in ("in", "out"):
+        if self.target in ("in", "out", "state"):
             hit = value in self.values
         elif self.target == "icmp":
             icmp_type, low, high = self.values
@@ -96,6 +104,12 @@ class Packet:
     dport: int | None
     icmp: tuple[int, int] | None
     icmp_id: int
+    state: str = "new"
+    tcp_flags: str | None = None
+    tcp_seq: int | None = None
+    tcp_ack: int | None = None
+    # For an ICMP error: the header of the packet that the error refers to.
+    quote: Packet | None = None
 
 
 def _split_negation(value: str) -> tuple[bool, str]:
@@ -315,6 +329,12 @@ def _condition(model: Model, key: str, raw: str) -> Condition:
                 raise NotCovered("protocol has a name that the generator does not know")
             numbers.append(number)
         return Condition(key, "protocol", negated, [(n, n) for n in numbers], numbers)
+    if key == "connection-state":
+        states = text.split(",")
+        if not set(states) <= set(STATES):
+            raise NotCovered("connection-state has a state that the generator does not know")
+        others = [st for st in STATES if st not in states]
+        return Condition(key, "state", negated, set(states), [st for st in STATES if st in states], others)
     if key == "icmp-options":
         icmp_type, _, code = text.partition(":")
         low, _, high = code.partition("-")
@@ -332,13 +352,6 @@ def parse_rule(model: Model, menu: str, command: Command) -> Rule:
     conditions, assumed, reason = [], [], None
     for key, value in command.args:
         if key in NOT_MATCHERS or value is None:
-            continue
-        if key == "connection-state":
-            negated, text = _split_negation(value)
-            if not negated and "new" in text.split(","):
-                assumed.append(key)  # every case is the first packet of a new connection
-                continue
-            reason = reason or "connection-state needs a packet sequence"
             continue
         try:
             conditions.append(_condition(model, key, value))
@@ -392,34 +405,97 @@ class _Builder:
                 hints += first + second
         return hints
 
-    def build(self) -> tuple[Packet, str | None]:
+    def build(self, state: str | None = None) -> tuple[Packet, str | None, list[Packet]]:
+        """Build the tested packet, its route egress and the packets that set up its connection state.
+
+        state: the connection state of the tested packet; None means the first state that the matchers allow.
+        """
+        if state is not None:
+            if not self._ok("state", state):
+                raise NotCovered("the state does not satisfy connection-state")
+            return self._build_state(state)
+        reasons = []
+        for candidate in dict.fromkeys(self._hints("state") + list(STATES)):
+            if self._ok("state", candidate):
+                try:
+                    return self._build_state(candidate)
+                except NotCovered as e:
+                    reasons.append(str(e))
+        raise NotCovered(reasons[0] if reasons else "no connection state satisfies connection-state")
+
+    def _build_state(self, state: str) -> tuple[Packet, str | None, list[Packet]]:
         m = self.model
-        if self.chain == "forward" and not any(self._ok("out", i) for i in m.usable):
+        family = m.family
+        forward = self.chain == "forward"
+        if state == "untracked":
+            raise NotCovered("the untracked state needs a notrack rule")
+        if state == "related" and not forward:
+            raise NotCovered("a related packet to the router needs a connection that the router opens")
+        if forward and not any(self._ok("out", i) for i in m.usable):
             raise NotCovered("no usable egress interface satisfies the out-interface matchers")
-        ingress = _pick(dict.fromkeys(self._hints("in") + m.usable), lambda i: i in m.usable and self._ok("in", i))
+        usable = list(m.usable)
+        if forward and state in ("established", "related"):
+            # A reply usually comes from the side of the default route, and its opener from the other side.
+            default = {i for lo, hi, length, i in m.routes if length == 0}
+            usable.sort(key=lambda i: i not in default)
+        ingress = _pick(dict.fromkeys(self._hints("in") + usable), lambda i: i in m.usable and self._ok("in", i))
         if ingress is None:
             raise NotCovered("no usable ingress interface satisfies the in-interface matchers")
 
-        protocol = _pick(self._hints("protocol") + [PROTOCOLS["udp"], PROTOCOLS["tcp"], self._icmp()], self._protocol_ok)
+        tcp, udp, icmp_proto = PROTOCOLS["tcp"], PROTOCOLS["udp"], self._icmp()
+        allowed = {
+            "new": (udp, tcp, icmp_proto),
+            "established": (udp, tcp, icmp_proto) if forward else (icmp_proto,),
+            "related": (icmp_proto,),
+            "invalid": (tcp,),
+        }[state]
+        protocol = _pick(self._hints("protocol") + list(allowed), lambda v: v in allowed and self._protocol_ok(v))
         if protocol is None:
-            raise NotCovered("no protocol satisfies the matchers")
+            raise NotCovered(f"no protocol satisfies the matchers for the {state} state")
         sport = dport = icmp = None
-        if protocol in (PROTOCOLS["tcp"], PROTOCOLS["udp"]):
+        if protocol in (tcp, udp):
             sport = _pick(self._hints("sport") + [DEFAULT_SPORT + self.serial % 20000], lambda v: self._ok("sport", v))
             dport = _pick(self._hints("dport") + [DEFAULT_DPORT], lambda v: self._ok("dport", v))
             if sport is None or dport is None:
                 raise NotCovered("no port satisfies the port matchers")
-        elif protocol == self._icmp():
-            echo = (8, 0) if m.family == 4 else (128, 0)
-            icmp = _pick(self._hints("icmp") + [echo], lambda v: self._ok("icmp", v))
+        elif protocol == icmp_proto:
+            icmp_default = {
+                "new": ECHO_REQUEST,
+                "established": ECHO_REPLY if forward else ECHO_REQUEST,
+                "related": PORT_UNREACHABLE,
+            }[state][family]
+            icmp = icmp_default if self._ok("icmp", icmp_default) else None
+            if state == "new":
+                icmp = _pick(self._hints("icmp") + [icmp_default], lambda v: self._ok("icmp", v))
             if icmp is None:
-                raise NotCovered("no ICMP type satisfies icmp-options")
+                raise NotCovered(f"no ICMP type satisfies icmp-options for the {state} state")
         elif any(c.target in ("sport", "dport", "icmp") for c in self.conditions):
             raise NotCovered("port or ICMP matchers with another protocol")
 
         dst, egress = self._destination(ingress)
         src = self._source(ingress, dst)
-        return Packet(ingress, src, dst, protocol, sport, dport, icmp, self.serial % 65536), egress
+        packet = Packet(ingress, src, dst, protocol, sport, dport, icmp, self.serial % 65536, state)
+        if protocol == tcp:
+            packet.tcp_flags, packet.tcp_seq = {"new": ("S", 1000), "established": ("SA", 5000), "invalid": ("SF", 1000)}[state]
+        setup: list[Packet] = []
+        if state == "established" and forward:
+            # The opener goes the other way: the tested packet is the first reply of its connection.
+            if m.route(src) != ingress:
+                raise NotCovered("the opener of the connection would not route back to the ingress")
+            opener = Packet(egress, dst, src, protocol, dport, sport, ECHO_REQUEST[family] if icmp else None, packet.icmp_id)
+            if protocol == tcp:
+                opener.tcp_flags, opener.tcp_seq = "S", 1000
+                packet.tcp_ack = 1001
+            setup.append(opener)
+        elif state == "established":
+            setup.append(Packet(ingress, src, dst, protocol, None, None, icmp, packet.icmp_id))  # the router replies
+        elif state == "related":
+            if m.route(src) != ingress:
+                raise NotCovered("the opener of the connection would not route back to the ingress")
+            opener = Packet(egress, dst, src, udp, DEFAULT_SPORT + self.serial % 20000, DEFAULT_DPORT, None, 0)
+            packet.quote = opener
+            setup.append(opener)
+        return packet, egress, setup
 
     def _icmp(self) -> int:
         return PROTOCOLS["icmp"] if self.model.family == 4 else PROTOCOLS["icmpv6"]
@@ -509,7 +585,25 @@ def _address_text(family: int, value: int) -> str:
     return str(ipaddress.ip_address(value) if family == 6 else ipaddress.IPv4Address(value))
 
 
-def _case(rule: Rule, path: Path, variant: str, packet: Packet, egress: str | None) -> dict:
+def _packet_json(family: int, packet: Packet) -> dict:
+    return {
+        "src": _address_text(family, packet.src),
+        "dst": _address_text(family, packet.dst),
+        "protocol": packet.protocol,
+        "sport": packet.sport,
+        "dport": packet.dport,
+        "icmp_type": packet.icmp[0] if packet.icmp else None,
+        "icmp_code": packet.icmp[1] if packet.icmp else None,
+        "icmp_id": packet.icmp_id if packet.icmp else None,
+        "tcp_flags": packet.tcp_flags,
+        "tcp_seq": packet.tcp_seq,
+        "tcp_ack": packet.tcp_ack,
+        "quote": _packet_json(family, packet.quote) if packet.quote else None,
+    }
+
+
+def _case(rule: Rule, path: Path, variant: str, built: tuple[Packet, str | None, list[Packet]]) -> dict:
+    packet, egress, setup = built
     lines = [j.line for j in path.jumps] + [rule.line]
     tag = "ip4" if rule.family == 4 else "ip6"
     return {
@@ -518,19 +612,12 @@ def _case(rule: Rule, path: Path, variant: str, packet: Packet, egress: str | No
         "path": {"chain": path.chain, "jump_lines": [j.line for j in path.jumps]},
         "variant": variant,
         "family": rule.family,
+        "state": packet.state,
         "ingress": packet.ingress,
         "route_egress": egress,
-        "packet": {
-            "src": _address_text(rule.family, packet.src),
-            "dst": _address_text(rule.family, packet.dst),
-            "protocol": packet.protocol,
-            "sport": packet.sport,
-            "dport": packet.dport,
-            "icmp_type": packet.icmp[0] if packet.icmp else None,
-            "icmp_code": packet.icmp[1] if packet.icmp else None,
-            "icmp_id": packet.icmp_id if packet.icmp else None,
-            "tcp_flags": "S" if packet.protocol == PROTOCOLS["tcp"] else None,
-        },
+        # Packets to send before the tested packet, in order, each with its ingress interface.
+        "setup": [{"ingress": o.ingress, "packet": _packet_json(rule.family, o)} for o in setup],
+        "packet": _packet_json(rule.family, packet),
     }
 
 
@@ -562,31 +649,40 @@ def generate(export: Export, usable: list[str] | None = None) -> tuple[list[dict
                 entry["notes"].append("no enabled jump from input or forward reaches the chain")
                 continue
             made = missed = 0
-            entry["notes"] += [f"{k}: only the matching side is tested" for k in rule.assumed]
+            state_condition = next((c for c in rule.conditions if c.target == "state"), None)
+            # One match case for each state that the rule accepts, or one case with the first possible state.
+            states = [st for st in STATES if state_condition.matches(st)] if state_condition else [None]
             for path in paths:
                 context = [c for j in path.jumps for c in j.conditions]
                 if any(j.not_covered for j in path.jumps):
                     entry["notes"].append(f"jump at line {path.jumps[0].line}: not covered")
                     continue
                 conditions = context + rule.conditions
-                try:
-                    packet, egress = _Builder(model, path.chain, conditions, None, len(cases)).build()
-                except NotCovered as e:
-                    entry["notes"].append(f"match case: {e}")
+                matched = 0
+                for state in states:
+                    variant = "match" if state is None else f"match:{state}"
+                    try:
+                        built = _Builder(model, path.chain, conditions, None, len(cases)).build(state)
+                    except NotCovered as e:
+                        entry["notes"].append(f"{variant} case: {e}")
+                        missed += 1
+                        continue
+                    cases.append(_case(rule, path, variant, built))
+                    matched += 1
+                if not matched:
                     continue
-                cases.append(_case(rule, path, "match", packet, egress))
                 made += 1
                 for condition in rule.conditions:
                     try:
-                        packet, egress = _Builder(model, path.chain, conditions, condition, len(cases)).build()
+                        built = _Builder(model, path.chain, conditions, condition, len(cases)).build()
                     except NotCovered as e:
                         entry["notes"].append(f"miss case for {condition.key}: {e}")
                         missed += 1
                         continue
-                    cases.append(_case(rule, path, f"miss:{condition.key}", packet, egress))
+                    cases.append(_case(rule, path, f"miss:{condition.key}", built))
             if made == 0:
                 entry["status"] = "not covered"
-            elif missed or rule.assumed or made < len(paths):
+            elif missed or made < len(paths):
                 entry["status"] = "partly covered"
             else:
                 entry["status"] = "covered"

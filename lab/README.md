@@ -51,6 +51,8 @@ resets the counters, sends the packet from `rd-probe` (`send-cases.py`, scapy) a
 - A match case passes if the counter of its rule rises.
 - A miss case passes if the counter of its rule stays at zero and a later rule counts the packet.
 - If an earlier rule on the path of the packet takes it, the case is "shadowed".
+- If a case has setup packets, the script sends them first. If a drop or reject rule counts them, the case is
+  "setup blocked", because the tested packet would not have its connection state.
 - If an earlier and a later rule both count, a second packet counted too. The script sends the case again, at most
   three times, and then reports "ambiguous".
 - Before the cases, the script reads the counters without a packet. Rules that count then (the management rule

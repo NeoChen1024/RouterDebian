@@ -8,7 +8,37 @@ case from "routerdebian cases". The script sends the packet once on "nic" to "ds
 import json
 import sys
 
-from scapy.all import ICMP, IP, TCP, UDP, Ether, ICMPv6EchoRequest, ICMPv6Unknown, IPv6, Raw, get_if_hwaddr, sendp
+from scapy.all import (
+    ICMP,
+    IP,
+    TCP,
+    UDP,
+    Ether,
+    ICMPv6DestUnreach,
+    ICMPv6EchoReply,
+    ICMPv6EchoRequest,
+    ICMPv6Unknown,
+    IPerror,
+    IPerror6,
+    IPv6,
+    Raw,
+    TCPerror,
+    UDPerror,
+    get_if_hwaddr,
+    sendp,
+)
+
+
+def quoted(family: int, q: dict):
+    """The header of the packet that an ICMP error refers to."""
+    ip = (
+        IPerror(src=q["src"], dst=q["dst"], proto=q["protocol"])
+        if family == 4
+        else IPerror6(src=q["src"], dst=q["dst"], nh=q["protocol"])
+    )
+    if q["protocol"] == 6:
+        return ip / TCPerror(sport=q["sport"], dport=q["dport"], seq=q["tcp_seq"] or 0, flags=q["tcp_flags"] or "S")
+    return ip / UDPerror(sport=q["sport"], dport=q["dport"])
 
 
 def build(family: int, p: dict, case_id: str):
@@ -16,14 +46,23 @@ def build(family: int, p: dict, case_id: str):
     ip = IP(src=p["src"], dst=p["dst"], ttl=64) if family == 4 else IPv6(src=p["src"], dst=p["dst"], hlim=64)
     proto = p["protocol"]
     if proto == 6:
-        return ip / TCP(sport=p["sport"], dport=p["dport"], flags=p["tcp_flags"] or "S", seq=1000)
+        tcp = TCP(sport=p["sport"], dport=p["dport"], flags=p["tcp_flags"] or "S", seq=p.get("tcp_seq") or 1000)
+        if p.get("tcp_ack"):
+            tcp.ack = p["tcp_ack"]
+        return ip / tcp
     if proto == 17:
         return ip / UDP(sport=p["sport"], dport=p["dport"]) / payload
     if proto == 1 and family == 4:
+        if p.get("quote"):
+            return ip / ICMP(type=p["icmp_type"], code=p["icmp_code"]) / quoted(4, p["quote"])
         return ip / ICMP(type=p["icmp_type"], code=p["icmp_code"], id=p["icmp_id"]) / payload
     if proto == 58 and family == 6:
+        if p.get("quote") and p["icmp_type"] == 1:
+            return ip / ICMPv6DestUnreach(code=p["icmp_code"]) / quoted(6, p["quote"])
         if p["icmp_type"] == 128:
             return ip / ICMPv6EchoRequest(code=p["icmp_code"], id=p["icmp_id"]) / payload
+        if p["icmp_type"] == 129:
+            return ip / ICMPv6EchoReply(code=p["icmp_code"], id=p["icmp_id"]) / payload
         return ip / ICMPv6Unknown(type=p["icmp_type"], code=p["icmp_code"]) / payload
     if family == 4:
         ip.proto = proto

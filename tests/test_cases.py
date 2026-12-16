@@ -75,7 +75,7 @@ class GeneratorTests(unittest.TestCase):
                 22: "covered",
                 23: "not covered",
                 24: "not covered",
-                25: "not covered",
+                25: "partly covered",
                 26: "disabled",
                 27: "unreachable",
             },

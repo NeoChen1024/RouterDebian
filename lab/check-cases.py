@@ -20,6 +20,7 @@ from pathlib import Path
 import click
 from routerdebian.rsc import parse_export
 
+BLOCKING = {"drop", "reject", "tarpit"}
 TERMINAL = {"accept", "drop", "reject", "tarpit", "return", "jump", "fasttrack-connection"}
 
 
@@ -78,21 +79,20 @@ def main(export, cases, router, probe, links, ssh_options, settle) -> None:
         noise[menu] = {line for line, s in zip(lines, stats) if s.get("packets", 0) > 0}
     click.echo(f"check-cases: rules with background traffic: {sorted(n for v in noise.values() for n in v)}", err=True)
 
-    def send(case: dict) -> list[int]:
-        """Reset the counters, send the packet of a case and return the lines of the rules that counted."""
-        menu = case["rule"]["menu"]
-        chr_ssh.run(f"{menu} reset-counters-all")
-        request = {
-            "id": case["id"],
-            "nic": link_map[case["ingress"]],
-            "dst_mac": macs[case["ingress"]],
-            "family": case["family"],
-            "packet": case["packet"],
-        }
+    def transmit(case_id: str, family: int, ingress: str, packet: dict) -> None:
+        request = {"id": case_id, "nic": link_map[ingress], "dst_mac": macs[ingress], "family": family, "packet": packet}
         sender.stdin.write(json.dumps(request) + "\n")
         sender.stdin.flush()
-        if sender.stdout.readline().strip() != f"sent {case['id']}":
-            raise SystemExit(f"check-cases: the probe did not send {case['id']}")
+        if sender.stdout.readline().strip() != f"sent {case_id}":
+            raise SystemExit(f"check-cases: the probe did not send {case_id}")
+
+    def send(case: dict, packets: list[tuple[str, dict]]) -> list[int]:
+        """Reset the counters, send packets and return the lines of the rules that counted."""
+        menu = case["rule"]["menu"]
+        chr_ssh.run(f"{menu} reset-counters-all")
+        for ingress, packet in packets:
+            transmit(case["id"], case["family"], ingress, packet)
+            time.sleep(0.05)
         time.sleep(settle)
         stats = json.loads(chr_ssh.run(f":put [:serialize to=json [{menu} print stats as-value]]"))
         static = [s for s in stats if not s.get("dynamic")]
@@ -108,12 +108,18 @@ def main(export, cases, router, probe, links, ssh_options, settle) -> None:
         # The chains that the packet passes on its way to the rule; only their rules can shadow it.
         chains = {case["path"]["chain"], case["rule"]["chain"]} | {chain_of[(menu, n)] for n in case["path"]["jump_lines"]}
         detail: dict = {}
-        if case["ingress"] not in link_map:
+        setup = [(o["ingress"], o["packet"]) for o in case.get("setup", [])]
+        blocked = []
+        if any(ingress not in link_map for ingress in [case["ingress"]] + [i for i, _ in setup]):
             verdict = "skipped"
-            detail["reason"] = "ingress has no probe link"
+            detail["reason"] = "an ingress has no probe link"
+        elif setup and (blocked := [n for n in send(case, setup) if actions[(menu, n)] in BLOCKING]):
+            # The packets that open the connection did not pass, so the tested packet would not have its state.
+            verdict = "setup blocked"
+            detail["setup_counted_lines"] = blocked
         else:
             for attempt in range(1, 4):
-                hit = send(case)
+                hit = send(case, [(case["ingress"], case["packet"])])
                 on_path = [n for n in hit if chain_of[(menu, n)] in chains]
                 # An earlier rule that ends the evaluation: the packet did not reach the rule under test.
                 earlier = [n for n in on_path if n < target and actions[(menu, n)] in TERMINAL - {"jump", "return"}]
@@ -125,7 +131,7 @@ def main(export, cases, router, probe, links, ssh_options, settle) -> None:
             detail["attempts"] = attempt
             if earlier and later:
                 verdict = "ambiguous"
-            elif case["variant"] == "match":
+            elif case["variant"].startswith("match"):
                 verdict = "pass" if target in hit else "shadowed" if earlier else "fail"
             elif target in hit:
                 verdict = "fail"
