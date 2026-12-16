@@ -4,15 +4,15 @@ The copy keeps the structure of the configuration, and it looks like a real conf
 documentation ranges.
 
 - An address keeps its class: an RFC 1918 or shared address stays in its block, a ULA stays a ULA, and a global
-  address stays global with the same first 8 bits (IPv4) or 16 bits (IPv6). The other bits of the network part are
-  changed with a keyed, prefix-preserving permutation, so subnets, ranges and list entries still contain the same
-  addresses. The network part of an address is its longest subnet in the export, or 24 bits (IPv4) and 64 bits (IPv6).
-  The host bits do not change, so .1 and ::1 stay.
+  address stays global with the same first 8 bits (IPv4) or 16 bits (IPv6). The other bits of the first 24 bits
+  (IPv4) or 64 bits (IPv6) change with a keyed, prefix-preserving permutation. The last 8 bits (IPv4) and the interface
+  identifier (IPv6) do not change. Because each address changes the same bits, a subnet, a range or a list entry
+  contains the same addresses in the copy, and two addresses do not become one.
 - Special addresses (loopback, multicast, bogon blocks, and global blocks of /16 or shorter in IPv4 and /32 or shorter
   in IPv6) do not change. Public resolver addresses in KEEP do not change.
 - A MAC address keeps its vendor part (OUI); the other 3 bytes change. An EUI-64 interface identifier and the MAC
   address of a DUID-LL or DUID-LLT change in the same way as the MAC address.
-- A private AS number changes to another private AS number. The digits of a PPPoE account (user=digits@isp) change.
+- An AS number changes to another AS number of the same range (private, public 16-bit, public 32-bit). The digits of a PPPoE account (user=digits@isp) change.
 - A WireGuard key, an SSH public key, a 32-digit hexadecimal identifier (for example a Cloudflare zone or record id),
   the software id and the host part of a RouterOS cloud DDNS name change to random-looking values of the same form.
 - Names change with a table of the operator (--names): one "old new" pair on each line. The match ignores case and
@@ -60,6 +60,8 @@ SSH_KEY = r"\b(?P<sshkind>ssh-ed25519) (?P<ssh>AAAA[A-Za-z0-9+/]+=*)"
 HEX_ID = r"(?<![0-9A-Za-z])(?P<hex>[0-9a-f]{32})(?![0-9A-Za-z])"
 DDNS = r"\b(?P<ddns>[0-9a-f]{12})(?P<ddnstail>\.sn\.mynetname\.net)\b"
 PRIVATE_ASN = ((64512, 65534), (4200000000, 4294967294))
+# A public AS number names a real network in whois, so it changes too, to a public AS number of the same size.
+PUBLIC_ASN = ((1, 23455), (23457, 64495), (131072, 4199999999))
 ACCOUNT = r"(?<=user=)(?P<account>\d{5,})(?=@)"
 ASN = r"(?<=[\s.]as=)(?P<asn>\d+)(?![\w.])"
 DUID = r"(?<=duid=)(?P<duidhead>00030001|00010001[0-9a-f]{8})(?P<duidmac>[0-9a-f]{12})(?![0-9a-f])"
@@ -68,9 +70,8 @@ TOKEN = re.compile("|".join((SOFTWARE_ID, ACCOUNT, ASN, DUID, SSH_KEY, DDNS, HEX
 
 
 class Mapper:
-    def __init__(self, key: bytes, subnets: dict[int, list[ipaddress._BaseNetwork]]):
+    def __init__(self, key: bytes):
         self.key = key
-        self.subnets = subnets
         self.count: dict[str, int] = {}
         self.originals: set[str] = set()
 
@@ -89,11 +90,6 @@ class Mapper:
             if self._bit(family, i, prefix):
                 out ^= 1 << (width - 1 - i)
         return out
-
-    def _network_bits(self, address) -> int:
-        # A broad block, for example a bogon list entry, is not the network of the address.
-        lengths = [n.prefixlen for n in self.subnets[address.version] if address in n]
-        return max([24 if address.version == 4 else 64, *lengths])
 
     def _note(self, kind: str, original: str) -> None:
         self.count[kind] = self.count.get(kind, 0) + 1
@@ -120,8 +116,8 @@ class Mapper:
                 keep, public = 16, True
         out = value
         if keep is not None:
-            end = self._network_bits(address)
-            out = self._permute(family, value, keep, max(keep, end))
+            # A fixed end for each family: an end that depends on the address can move a subnet onto another address.
+            out = self._permute(family, value, keep, 24 if family == 4 else 64)
             if plen < width and value & ((1 << (width - plen)) - 1) == 0:
                 out &= ~((1 << (width - plen)) - 1) & ((1 << width) - 1)
         if family == 6:
@@ -171,8 +167,8 @@ class Mapper:
         return str(value).zfill(len(text))
 
     def asn(self, text: str) -> str:
-        """A private AS number stays in its private range; a public AS number does not change."""
-        for low, high in PRIVATE_ASN:
+        """An AS number stays in its range: private, public 16-bit or public 32-bit."""
+        for low, high in PRIVATE_ASN + PUBLIC_ASN:
             if low <= int(text) <= high:
                 self._note("AS number", text)
                 return str(low + int.from_bytes(self._bytes(8, "asn", text), "big") % (high - low + 1))
@@ -212,23 +208,6 @@ def _name_table(path: Path | None) -> tuple[str, dict[str, str]]:
     return (r"(?P<name>(?i:" + "|".join(sources) + "))") if sources else "", names
 
 
-def _subnets(text: str) -> dict[int, list]:
-    subnets: dict[int, list] = {4: [], 6: []}
-    for m in TOKEN.finditer(text):
-        try:
-            if m["v4"] and m["v4len"]:
-                net = ipaddress.ip_network(f"{m['v4']}/{m['v4len']}", False)
-            elif m["v6"] and m["v6len"]:
-                net = ipaddress.ip_network(f"{m['v6']}/{m['v6len']}", False)
-            else:
-                continue
-        except ValueError:
-            continue
-        if 0 < net.prefixlen < net.max_prefixlen:
-            subnets[net.version].append(net)
-    return subnets
-
-
 @click.command()
 @click.argument("export", type=click.Path(exists=True, dir_okay=False, path_type=Path))
 @click.argument("output", type=click.Path(dir_okay=False, path_type=Path))
@@ -251,11 +230,11 @@ def main(export: Path, output: Path, key_file: Path, names: Path | None) -> None
         breaks.append((len(text), m[0]))
         last = m.end()
     text += raw[last:]
-    mapper = Mapper(key, _subnets(text))
+    mapper = Mapper(key)
     name_source, new_names = _name_table(names)
-    # A private AS number of an "as=" field can also occur in names and in routing filters: change each occurrence.
-    private = {m["asn"] for m in TOKEN.finditer(text) if m["asn"] and any(lo <= int(m["asn"]) <= hi for lo, hi in PRIVATE_ASN)}
-    asns = sorted(private, key=len, reverse=True)
+    # An AS number of an "as=" field can also occur in names and in routing filters: change each occurrence. A number
+    # of less than 4 digits occurs too often as another value.
+    asns = sorted({m["asn"] for m in TOKEN.finditer(text) if m["asn"] and len(m["asn"]) >= 4}, key=len, reverse=True)
     asn_source = r"(?<![0-9])(?P<asnword>" + "|".join(asns) + r")(?![0-9])" if asns else ""
     tokens = re.compile("|".join(filter(None, (TOKEN.pattern, asn_source, name_source))))
     name_hits: dict[str, int] = {}
