@@ -80,6 +80,8 @@ sends.
 
 - `lab/check-cases.py` sends each case to one DUT and finds the rules that took the packet. On RouterOS it reads
   the rule counters (`print stats`). On Debian it reads `nft monitor trace`.
+- The trace gives the verdict "drop" for a reject rule. The script reads "reject" from the rule. Evidence: `lab`,
+  2026-12-17, nftables 1.1.3, Linux 6.12.
 - The Debian side needs no form of the translation: any table family, chain names, verdict maps and chain policies
   work. The decision is the verdict of the rule that took the packet, or the policy of the chain.
 - If an nftables rule has the comment of a RouterOS rule, the script uses that RouterOS rule as the name of the
@@ -100,11 +102,15 @@ capture on the probe WAN NICs of both sets showed a forwarded case packet.
 
 - The cases come from the RouterOS rules. If the translation accepts a packet that no RouterOS rule mentions, a case
   finds it only by chance.
-- The WAN is a plain Ethernet network at first. PPPoE, DHCPv6 prefix delegation and IPv6 RAs come later.
+- In the lab, each interface of an export is a VLAN with the same name on one probe link (`lab/lab-config.py`). The
+  filter sees only the interface name, so the filter decisions are the same. The lab does not check the behaviour
+  of the interface types: tunnels, PPPoE sessions, VRRP, DHCPv6 prefix delegation and IPv6 RAs. An address from a
+  pool is not in the lab, and a default route of a client is a route through its interface.
 - Hardware offload, FastTrack and flowtables are not compared. Only the decision for the tested packet of a case is compared.
 - Timeouts of connection tracking are compared only if a case waits for them.
 
 ## Data
 
-The repository holds the test tools and synthetic examples only. A real configuration and its cases stay in the
-repository of the operator, because they hold addresses and names.
+The repository holds the test tools, synthetic examples and the sanitized real exports of
+[examples/](../examples/README.md). Another real configuration and its cases stay in the repository of the operator,
+because they hold addresses and names.

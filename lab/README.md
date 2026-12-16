@@ -55,6 +55,8 @@ admin password to `$RD_DIR/chr-admin-password`. Use `-o UserKnownHostsFile=$RD_D
 - A match case passes if the counter of its rule rises.
 - A miss case passes if the counter of its rule stays at zero and a later rule counts the packet.
 - If an earlier rule on the path of the packet takes it, the case is "shadowed".
+- "Earlier" and "later" follow the order of evaluation, not the line numbers. A rule in a chain that a jump
+  reaches has the position of that jump.
 - If a case has setup packets, the script sends them first. If a drop or reject rule counts them, the case is
   "setup blocked", because the tested packet would not have its connection state.
 - If an earlier and a later rule both count, a second packet counted too. The script sends the case again, at most
@@ -62,6 +64,9 @@ admin password to `$RD_DIR/chr-admin-password`. Use `-o UserKnownHostsFile=$RD_D
 - If two terminal rules count, a second packet counted too. The script also sends the case again in this case.
 - Before it sends a case again, the script deletes the connections of the router. The first attempt can have opened a
   connection, and the packet of the second attempt would then have another state.
+- After a TCP SYN, the script sends a TCP RST with the same ports. A SYN to a service of the router opens a socket.
+  The socket sends the SYN-ACK again and makes the deleted connection again. Evidence: `lab`, 2026-12-17, RouterOS
+  7.25.3, WinBox port. The script reads the counters before the RST.
 - Before the cases, the script gives the router static neighbour entries for the case addresses and the route
   gateways, with the MAC address of the probe NIC. It removes them at the end. Without them, a reply of the router
   fails neighbour resolution. The router then sends an ICMP host-unreachable error to itself, through `lo`, and its
@@ -112,6 +117,25 @@ scp deb-dut.sh firewall-lab.nft rd@<deb>: && ssh rd@<deb> 'sudo sh deb-dut.sh fi
 `sanitize-export.py` writes a copy of a real export for a language model or for a test case. The copy keeps the
 structure and the line numbers, and it looks like a real configuration. The docstring of the script tells which values
 change. Keep the key file and the table of names out of the repository.
+
+## Lab configuration from an export
+
+`lab-config.py` makes the lab configuration of a real export. Each interface of the export becomes a VLAN with the
+same name on the probe link of `rd-chr` (`ether2`) and of `rd-deb`. The docstring tells which menus it copies.
+
+1. Import `chr-clean.rsc` and the `--routeros` output on `rd-chr`. Check that no filter rule has the flag "I".
+   The output adds a passthrough rule at the end of each base chain, with the comment `rd-lab-policy`. RouterOS
+   counts no packet that the implicit accept of a chain takes. The check reports the count of this rule as the
+   policy of the chain, and skips the cases of these rules.
+2. Export `rd-chr`, and make the cases from that export with the `--interfaces` list that the script prints.
+   The lab check finds the rules by their position in the export of `rd-chr`.
+3. On `rd-deb`, delete `enp2s0.10` of `deb-dut.sh`, then run the `--debian` output. It moves `enp2s0` into the namespace `dut`. Load the nftables file of
+   the translation with `ip netns exec dut nft -f`. The `--names` file gives the Debian name of each interface.
+4. Run `check-cases.py` with the `--links` list that the script prints, and with `--netns dut` on `rd-deb`.
+
+To go back to `firewall-lab.rsc`, import `chr-clean.rsc` first. On `rd-deb`, delete the namespace with
+`ip netns del dut`. Then `enp2s0` is in the root namespace again, down and without VLAN interfaces. Run
+`deb-dut.sh` again.
 
 ## Start again
 
