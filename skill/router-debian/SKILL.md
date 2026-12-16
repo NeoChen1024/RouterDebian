@@ -72,8 +72,8 @@ so they find errors that a review by the same agent can miss: a lost list elemen
 - `routerdebian parse` reads an export and writes its commands as JSON. Use it for the inventory when a menu is long.
 - `routerdebian cases --report` makes the test cases of `/ip firewall filter` and `/ipv6 firewall filter`. The report
   gives each rule a status.
-- In the translation of a filter rule, put the RouterOS comment into the nftables comment, and keep the RouterOS chain
-  names. The lab check finds the rules by these names.
+- In the translation of a filter rule, put the RouterOS comment into the nftables comment. The lab check uses it to
+  name the rule in its report.
 - The rules with the status "covered" are checked in the lab. Review the other rules by hand: "partly covered", "not
   covered", "disabled" and "unreachable". List them, with the result of the review, in the translation output.
 - The tools do not make cases for the NAT, mangle and raw menus. Review those rules by hand, and test each port

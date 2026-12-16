@@ -47,8 +47,10 @@ admin password to `$RD_DIR/chr-admin-password`. Use `-o UserKnownHostsFile=$RD_D
 
 ## Check of the case generator
 
-`check-cases.py` checks the cases of `routerdebian cases` against the rule counters of `rd-chr` or `rd-deb`. For each
-case it resets the counters, sends the packet from `rd-probe` (`send-cases.py`, scapy) and reads the counters.
+`check-cases.py` checks the cases of `routerdebian cases` against the rule counters of `rd-chr`, or against
+`nft monitor trace` on `rd-deb`. For each case it resets the counters, sends the packet from `rd-probe`
+(`send-cases.py`, scapy) and reads the counters. On `rd-deb`, a prerouting chain of the script (table
+`rd_check_trace`) marks the packets from the probe links for the trace. The script removes it at the end.
 
 - A match case passes if the counter of its rule rises.
 - A miss case passes if the counter of its rule stays at zero and a later rule counts the packet.

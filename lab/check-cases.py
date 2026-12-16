@@ -12,8 +12,9 @@ sends an ICMP error to itself that its input chain counts during a later case. T
 end.
 
 The router is the RouterOS router of the export (--dut routeros) or a Debian router with nftables (--dut nftables).
+On Debian, the script reads the rules of each packet from "nft monitor trace", not from counters (class Nftables).
 An nftables rule is mapped to the RouterOS rule that has its comment as comment. The "action" of a result is the
-action of the terminal rule that counted the packet, as the router under test has it.
+action of the terminal rule that took the packet, or the policy of the chain, as the router under test has it.
 
 Run it with the repository .venv. The export must be the configuration that is loaded on the RouterOS router.
 Results go to stdout as JSON lines; the summary goes to stderr.
@@ -22,8 +23,11 @@ Results go to stdout as JSON lines; the summary goes to stderr.
 import ipaddress
 import json
 import os
+import queue
+import re
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -34,10 +38,17 @@ from routerdebian.rsc import parse_export
 BLOCKING = {"drop", "reject", "tarpit"}
 # Actions that end the evaluation of the packet in the filter.
 FINAL = {"accept", "drop", "reject", "tarpit", "fasttrack-connection"}
-NFT_FAMILY = {"/ip firewall filter": "ip", "/ipv6 firewall filter": "ip6"}
 NFT_VERDICTS = ("accept", "drop", "reject", "jump", "goto", "return")
 # The comment of the RouterOS neighbour entries of this script.
 TAG = "rd-check"
+# The nftables table that sets nftrace on the test packets.
+TRACE_TABLE = "rd_check_trace"
+MONITOR_PID = "/run/rd-check-monitor.pid"
+# One line of "nft monitor trace": a rule with its verdict, or the policy of a chain.
+TRACE_LINE = re.compile(
+    r"trace id \S+ (?P<family>\S+) (?P<table>\S+) (?P<chain>\S+) "
+    r"(?:rule (?P<rule>.*) \(verdict (?P<verdict>\S+)(?: \S+)?\)|policy (?P<policy>\S+))$"
+)
 
 
 class Ssh:
@@ -80,6 +91,12 @@ class RouterOs:
     def clear_neighbours(self) -> None:
         self.ssh.run(f"/ip arp remove [find comment={TAG}]; /ipv6 neighbor remove [find comment={TAG}]")
 
+    def start(self) -> None:
+        pass
+
+    def stop(self) -> None:
+        self.clear_neighbours()
+
     def reset(self, menu: str) -> None:
         self.ssh.run(f"{menu} reset-counters-all")
 
@@ -95,11 +112,31 @@ class RouterOs:
         ]
 
 
+def _jump_targets(node) -> list[str]:
+    if isinstance(node, dict):
+        found = [node[v]["target"] for v in ("jump", "goto") if isinstance(node.get(v), dict) and "target" in node[v]]
+        return found + [t for value in node.values() for t in _jump_targets(value)]
+    if isinstance(node, list):
+        return [t for value in node for t in _jump_targets(value)]
+    return []
+
+
 class Nftables:
-    """Counters of a Debian router. A rule is (export line or "nft:<chain>:<handle>", chain, nftables verdict)."""
+    """Decisions of a Debian router, read with "nft monitor trace".
+
+    The script does not require a form of the translation: any table family, chain names, verdict maps and policies
+    work. A prerouting chain of its own (table TRACE_TABLE) sets nftrace on the packets from the probe links, so the
+    trace holds only the test packets. Each traced rule and policy of a chain that an input or forward base chain
+    reaches is a hit.
+
+    A hit is (label, hook, action). The label is the export line of the RouterOS rule that has the same comment, or
+    "nft:<family> <table> <chain>: <rule>", or "policy:<table>:<chain>". The hook is "input" or "forward", the hook
+    of the base chain that reaches the chain, so that it compares with the RouterOS chain names.
+    """
 
     def __init__(self, ssh: Ssh, line_of_comment: dict, interfaces: dict[str, str]):
         self.ssh, self.line_of_comment, self.interfaces = ssh, line_of_comment, interfaces
+        self.lines: queue.Queue = queue.Queue()
 
     def macs(self) -> dict[str, str]:
         address = {i["ifname"]: i["address"] for i in json.loads(self.ssh.run("ip -j link show"))}
@@ -113,26 +150,81 @@ class Nftables:
         batch = [f"neigh replace {a} lladdr {mac} dev {self.interfaces[i]} nud permanent" for _, i, a, mac in entries]
         self.ssh.run("sudo ip -batch -", "\n".join(batch) + "\n")
 
-    def clear_neighbours(self) -> None:
+    def start(self) -> None:
+        self._hooks()
+        names = ", ".join(f'"{n}"' for n in sorted(set(self.interfaces.values())))
+        self.ssh.run(
+            "sudo /usr/sbin/nft -f -",
+            f"destroy table inet {TRACE_TABLE}\ntable inet {TRACE_TABLE} {{\n chain pre {{\n"
+            f"  type filter hook prerouting priority -400;\n  iifname {{ {names} }} meta nftrace set 1\n }}\n}}\n",
+        )
+        # Not through the shared SSH connection: a session that stays open there keeps that connection open.
+        options = [o for o in self.ssh.options if not o.startswith("-oControl")] + ["-oControlPath=none"]
+        self.monitor = subprocess.Popen(
+            ["ssh", *options, self.ssh.target, f"sudo sh -c 'echo $$ > {MONITOR_PID}; exec /usr/sbin/nft monitor trace'"],
+            stdout=subprocess.PIPE,
+            stdin=subprocess.DEVNULL,
+            text=True,
+        )
+        threading.Thread(target=lambda: [self.lines.put(line) for line in self.monitor.stdout], daemon=True).start()
+        time.sleep(1)  # the monitor has no ready message
+
+    def stop(self) -> None:
         batch = [f"neigh del {a} dev {self.interfaces[i]}" for _, i, a, _ in getattr(self, "entries", [])]
         self.ssh.run("sudo ip -force -batch -", "\n".join(batch) + "\n")
+        self.ssh.run(f"sudo /usr/sbin/nft destroy table inet {TRACE_TABLE}")
+        # The remote monitor does not stop when the local ssh stops, so stop it on the router.
+        self.ssh.run(f"sudo sh -c 'kill $(cat {MONITOR_PID}) && rm {MONITOR_PID}'")
+        self.monitor.wait(timeout=10)
+
+    def _hooks(self) -> None:
+        """The hook of each chain: the hook of the base chain that jumps or goes to it, directly or through others."""
+        self.policy, targets, hook_of = {}, {}, {}
+        for item in json.loads(self.ssh.run("sudo /usr/sbin/nft -j list ruleset"))["nftables"]:
+            if chain := item.get("chain"):
+                key = (chain["family"], chain["table"], chain["name"])
+                if chain.get("hook") in ("input", "forward") and chain.get("type") == "filter":
+                    hook_of[key] = chain["hook"]
+                    self.policy[key] = chain.get("policy", "accept")
+            if rule := item.get("rule"):
+                # A jump can also be the value of a verdict map, so search the whole expression.
+                for target in _jump_targets(rule["expr"]):
+                    targets.setdefault((rule["family"], rule["table"], rule["chain"]), set()).add(target)
+        work = list(hook_of)
+        while work:
+            family, table, name = work.pop()
+            for target in targets.get((family, table, name), ()):
+                if (family, table, target) not in hook_of:
+                    hook_of[(family, table, target)] = hook_of[(family, table, name)]
+                    work.append((family, table, target))
+        self.hook_of = hook_of
+
+    def _drain(self) -> list[str]:
+        lines = []
+        while not self.lines.empty():
+            lines.append(self.lines.get())
+        return lines
 
     def reset(self, menu: str) -> None:
-        self.ssh.run(f"sudo /usr/sbin/nft reset rules {NFT_FAMILY[menu]} >/dev/null")
+        self._drain()
 
     def counted(self, menu: str) -> list[tuple]:
-        family = NFT_FAMILY[menu]
+        families = {"/ip firewall filter": ("ip", "inet"), "/ipv6 firewall filter": ("ip6", "inet")}[menu]
         hits = []
-        for item in json.loads(self.ssh.run(f"sudo /usr/sbin/nft -j list ruleset {family}"))["nftables"]:
-            rule = item.get("rule")
-            if not rule:
+        for line in self._drain():
+            m = TRACE_LINE.match(line.rstrip())
+            if not m or m["family"] not in families:
                 continue
-            packets = sum(e["counter"]["packets"] for e in rule["expr"] if "counter" in e)
-            if packets == 0:
+            key = (m["family"], m["table"], m["chain"])
+            if key not in self.hook_of:
+                continue  # a chain of another hook, for example the trace chain or a NAT chain
+            if m["policy"]:
+                hits.append((f"policy:{m['table']}:{m['chain']}", self.hook_of[key], m["policy"]))
                 continue
-            verdicts = [v for e in rule["expr"] for v in NFT_VERDICTS if v in e]
-            label = self.line_of_comment.get((menu, rule.get("comment")), f"nft:{rule['chain']}:{rule['handle']}")
-            hits.append((label, rule["chain"], verdicts[-1] if verdicts else "continue"))
+            comment = re.search(r'comment "((?:[^"\\]|\\.)*)"', m["rule"])
+            label = self.line_of_comment.get((menu, comment[1] if comment else None))
+            label = label if label is not None else f"nft:{m['family']} {m['table']} {m['chain']}: {m['rule']}"
+            hits.append((label, self.hook_of[key], m["verdict"]))
         return hits
 
 
@@ -184,6 +276,21 @@ def main(export, cases, router, dut, dut_interfaces, probe, links, ssh_options, 
     actions = {(c.path, c.line): c.get("action", "accept") for c in parsed.commands}
     chain_of = {(c.path, c.line): c.get("chain", "") for c in parsed.commands}
 
+    reach = {}
+    for menu in lines_of:
+        jumps: dict[str, set] = {}
+        for c in parsed.menu(menu):
+            if c.verb == "add" and c.get("action") == "jump" and c.get("disabled") != "yes":
+                jumps.setdefault(c.get("chain"), set()).add(c.get("jump-target"))
+        for base in ("input", "forward"):
+            seen, work = {base}, [base]
+            while work:
+                for target in jumps.get(work.pop(), ()):
+                    if target not in seen:
+                        seen.add(target)
+                        work.append(target)
+            reach[(menu, base)] = seen
+
     if dut == "routeros":
         router_counters = RouterOs(Ssh(router, options), lines_of, chain_of, actions)
     else:
@@ -192,15 +299,16 @@ def main(export, cases, router, dut, dut_interfaces, probe, links, ssh_options, 
         line_of_comment = {}
         for c in parsed.commands:
             if c.path in lines_of and c.verb == "add" and c.get("comment"):
-                if (c.path, c.get("comment")) in line_of_comment:
-                    raise SystemExit(f"check-cases: two rules of {c.path} have the same comment")
-                line_of_comment[(c.path, c.get("comment"))] = c.line
+                # A comment of two rules does not identify a rule: such rules get no label of the export.
+                key = (c.path, c.get("comment"))
+                line_of_comment[key] = None if key in line_of_comment else c.line
         router_counters = Nftables(Ssh(router, options), line_of_comment, dict(i.split("=", 1) for i in dut_interfaces.split(",")))
     macs = router_counters.macs()
     case_list = [json.loads(raw) for raw in cases]
     probe_macs = {i["ifname"]: i["address"] for i in json.loads(Ssh(probe, options).run("ip -j link show"))}
     neighbours = neighbour_entries(parsed, case_list, link_map, probe_macs)
     router_counters.set_neighbours(neighbours)
+    router_counters.start()
     click.echo(f"check-cases: {len(neighbours)} static neighbour entries", err=True)
 
     sender_path = Path(__file__).with_name("send-cases.py")
@@ -247,7 +355,9 @@ def main(export, cases, router, dut, dut_interfaces, probe, links, ssh_options, 
         menu = case["rule"]["menu"]
         target = case["rule"]["line"]
         # The chains that the packet passes on its way to the rule; only their rules can shadow it.
-        chains = {case["path"]["chain"], case["rule"]["chain"]} | {chain_of[(menu, n)] for n in case["path"]["jump_lines"]}
+        # The chains that the packet can pass: the base chain of the path and each chain that it reaches by jumps. A rule of
+        # a chain that the rule under test does not follow can still take the packet first, or after it.
+        chains = reach[(menu, case["path"]["chain"])]
         detail: dict = {}
         setup = [(o["ingress"], o["packet"]) for o in case.get("setup", [])]
         blocked = []
@@ -305,7 +415,7 @@ def main(export, cases, router, dut, dut_interfaces, probe, links, ssh_options, 
         sys.stdout.flush()
     sender.stdin.close()
     sender.wait(timeout=30)
-    router_counters.clear_neighbours()
+    router_counters.stop()
     click.echo("check-cases: " + ", ".join(f"{n} {v}" for v, n in sorted(counts.items())), err=True)
 
 

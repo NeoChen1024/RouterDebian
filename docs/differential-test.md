@@ -78,15 +78,17 @@ Thus, an egress interface without such a subnet (a PPPoE interface, a /32 addres
 The comparison uses the decision of each DUT, not the outcome. The probe does not record the packets that a DUT
 sends.
 
-- `lab/check-cases.py` sends each case to one DUT and reads the rule counters. On RouterOS it reads
-  `print stats`. On Debian it reads the counters of `nft -j list ruleset`.
-- An nftables rule has the comment of its RouterOS rule. The script uses the comment to find the RouterOS rule. A
-  translation can also have rules without a RouterOS rule.
-- An nftables chain has the name of its RouterOS chain. The script uses the chain names to find the rules on the path
-  of a packet.
+- `lab/check-cases.py` sends each case to one DUT and finds the rules that took the packet. On RouterOS it reads
+  the rule counters (`print stats`). On Debian it reads `nft monitor trace`.
+- The Debian side needs no form of the translation: any table family, chain names, verdict maps and chain policies
+  work. The decision is the verdict of the rule that took the packet, or the policy of the chain.
+- If an nftables rule has the comment of a RouterOS rule, the script uses that RouterOS rule as the name of the
+  nftables rule. Other nftables rules keep their own names.
 - The action of the Debian decision comes from the nftables rule, not from the RouterOS rule. A wrong action in the
   translation is a difference.
-- `lab/compare-results.py` lists each case with a different action, a different rule or a different verdict.
+- `lab/compare-results.py` lists each case with a different action, a different rule or a different verdict. A
+  different action is a different behaviour. A different rule with the same action can come from a different form of
+  the translation.
 - The operator decides for each difference: a translation error, an intended change, or a known difference that a
   rule card records.
 
