@@ -99,3 +99,10 @@ their versions, then use the higher source. Create that file with its first case
 
 - One topic has one primary file. Link to it; do not repeat it.
 - Documents describe the present state of the project. Test logs and raw data do not go into the repository.
+
+## Commit messages
+
+- The subject has the form `type(scope): summary`, in the imperative mood, with no period at the end. Types:
+  `feat`, `fix`, `docs`, `test`, `refactor`. The scope is a part of the repository, for example `rsc`, `cases`,
+  `lab`, `skill` or `agents`.
+- The body tells why, and which rows of "Build and verification" ran.
