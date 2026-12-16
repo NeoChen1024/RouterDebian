@@ -26,10 +26,17 @@ each router sends its own RAs, and the router lifetime tells the clients which r
   - The first RA came more than 75 s after the change that started the RAs. Which change starts them (the prefix
     entry, `advertise=yes`, or another change) is not isolated.
   - A change in `/ipv6 nd` sent one RA at once (0.7 s). A change of `advertise` sent no RA.
+  - Disabling the static prefix entries did not stop the RAs. RouterOS sent 3 RAs at once and then periodic RAs that
+    announced the prefixes with preferred lifetime 0 and valid lifetime 30 d, for the whole test (200 s). Enabling
+    the entries sent 3 RAs at once with the configured lifetimes.
 - Rule: give the backup static `/ipv6 nd prefix` entries with the same prefixes and lifetimes as the Debian RAs (see
-  RA-03). Keep the router lifetime at `none` while the backup is not master. On VRRP master, set the lifetime; this
-  sends an RA at once. On backup, set the lifetime to `none` first.
-- Open: whether `advertise=yes` is necessary when the static prefix entries exist.
+  RA-03). Keep the router lifetime at `none` while the backup is not master. On VRRP master, set `advertise=yes` and
+  then the lifetime; the lifetime change sends an RA at once. On backup, set the lifetime to `none` first.
+- Rule: do not disable or remove a static prefix entry while clients use the prefix. The deprecation RAs conflict with
+  the Debian RAs (RA-03).
+- Open: whether the static prefix entries alone start the RAs after a RouterOS boot. The RAs never stopped after they
+  had started, so the trigger could not be isolated without a reboot. Keep `advertise=yes` on master until this is
+  known; it did no harm in the tests.
 - Check: capture the RouterOS RAs on a client during a failover test.
 - Evidence: `prod`, RouterOS 7.25.3, 2026-12-16. Before the fix, IPv6 failed for the whole outage (117.3 s in a
   90 s keepalived stop test). After the fix the gap was 1.5 s at the takeover and 2.6 s at the return.
