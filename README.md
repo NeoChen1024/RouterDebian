@@ -4,7 +4,8 @@ RouterDebian helps an operator move a router from MikroTik RouterOS to Debian in
 uses it as a skill. After the cutover, the Debian files are the only source of truth.
 
 Status: draft. The rule cards come from one migration (RouterOS 7.25.3 to Debian 13, December 2026). The export parser
-is tested against RouterOS 7.25.3. The case generator and the test runner do not exist yet.
+is tested against RouterOS 7.25.3. The case generator makes single-packet cases for the filter menus. The comparison
+of RouterOS and Debian outcomes does not exist yet.
 
 ## Scope
 
@@ -37,7 +38,7 @@ The agent does the reading, the writing and the planning. A person approves each
 | `docs/prior-art.md` | Existing tools that were examined, and what the project takes from them. |
 | `docs/differential-test.md` | Proposed test that compares RouterOS and Debian on the same packets, in VMs. |
 | `lab/` | Scripts that build the VMs of the differential test. |
-| `python-src/routerdebian/` | Python package: the export parser (`rsc.py`) and the `routerdebian` command. |
+| `python-src/routerdebian/` | Python package: the export parser (`rsc.py`), the case generator (`cases.py`) and the `routerdebian` command. |
 | `tests/` | Tests, and fixtures recorded from a lab RouterOS router (`tests/fixtures/capture.sh`). |
 
 ## Use

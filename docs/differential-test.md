@@ -1,7 +1,7 @@
 # Differential test of RouterOS and Debian (proposed)
 
-Status: the lab of [lab/README.md](../lab/README.md) is built and its links are tested. The cases and the comparison
-are proposed and not built.
+Status: the lab of [lab/README.md](../lab/README.md) is built and its links are tested. The single-packet cases of
+the filter menus are built. The other cases and the comparison are proposed and not built.
 
 The test sends the same packets through a RouterOS router and through the translated Debian router. It compares what
 comes out on the other side. Each difference is a semantic difference or a translation error. The two routers are
@@ -47,6 +47,11 @@ different implementations, so an agreement is independent evidence.
 - Stateful cases are sequences: a TCP handshake from inside, then a reply from outside; a reply without a request.
 - Add random cases from the address and port space of the configuration.
 - The payload holds the case identifier, so a rewritten packet can still be matched to its case.
+
+`routerdebian cases` makes the single-packet cases of the filter menus (`python-src/routerdebian/cases.py`). It gives
+each rule a status: covered, partly covered, not covered (with the reason), disabled or unreachable. The rule
+counters of a RouterOS lab router check the cases ([lab/README.md](../lab/README.md#check-of-the-case-generator)).
+Sequences, random cases, NAT, mangle and raw are not built.
 
 ## Comparison
 

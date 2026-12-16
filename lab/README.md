@@ -43,6 +43,31 @@ export RD_SSH_KEY=$HOME/.ssh/id_ed25519.pub
 The VMs log in as `rd` (Debian) and `admin` (CHR) with the key of `RD_SSH_KEY`. `chr-bootstrap.exp` writes the CHR
 admin password to `$RD_DIR/chr-admin-password`. Use `-o UserKnownHostsFile=$RD_DIR/known_hosts` for SSH.
 
+## Check of the case generator
+
+`check-cases.py` checks the cases of `routerdebian cases` against the rule counters of `rd-chr`. For each case it
+resets the counters, sends the packet from `rd-probe` (`send-cases.py`, scapy) and reads the counters.
+
+- A match case passes if the counter of its rule rises.
+- A miss case passes if the counter of its rule stays at zero and a later rule counts the packet.
+- If an earlier rule on the path of the packet takes it, the case is "shadowed".
+- If an earlier and a later rule both count, a second packet counted too. The script sends the case again, at most
+  three times, and then reports "ambiguous".
+- Before the cases, the script reads the counters without a packet. Rules that count then (the management rule
+  counts the SSH traffic of the check) are left out of the verdicts.
+
+```sh
+ssh rd@<probe> 'for i in enp2s0 enp3s0; do sudo sysctl -qw net.ipv6.conf.$i.disable_ipv6=1; sudo ip link set $i up; done'
+# import firewall-lab.rsc on rd-chr, then export the router to router.rsc
+../.venv/bin/routerdebian cases --interfaces ether2,ether3 router.rsc > cases.jsonl
+../.venv/bin/python check-cases.py router.rsc cases.jsonl --router admin@<chr> --probe rd@<probe> \
+    --links ether2=enp2s0,ether3=enp3s0 --ssh-option=-oUserKnownHostsFile=$RD_DIR/known_hosts
+```
+
+The probe NICs have no addresses and no IPv6, so the probe kernel sends no packets that the counters count.
+
+## Start again
+
 `build.sh` refuses to overwrite a VM or a disk that exists. To start again, remove the VMs with `virsh undefine` and
 the files in `$RD_DIR/vm` and `$RD_DIR/seed` by hand. Use `virsh undefine --nvram rd-chr`, because `rd-chr`
 has a UEFI variable store. Also remove the `rd-mgmt` network, `$RD_DIR/chr-admin-password` and

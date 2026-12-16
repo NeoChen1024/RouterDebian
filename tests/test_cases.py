@@ -1,0 +1,104 @@
+"""Regression tests for the case generator.
+
+The evidence that a case does what its variant says comes from the rule counters of a RouterOS lab router
+(lab/check-cases.py), not from these tests. These tests keep the generator stable: stable identifiers, the edges of
+ranges, the statuses, and that messages carry no values.
+"""
+
+import json
+import unittest
+
+from routerdebian.cases import generate
+from routerdebian.rsc import parse_export
+
+EXPORT = """\
+# 2026-12-16 00:00:00 by RouterOS 7.25.3
+/interface list
+add name=LAN
+add name=WAN
+add include=LAN name=INTERNAL
+/interface list member
+add interface=ether2 list=LAN
+add interface=ether3 list=WAN
+/ip address
+add address=192.0.2.1/24 interface=ether2 network=192.0.2.0
+add address=198.51.100.1/24 interface=ether3 network=198.51.100.0
+add address=10.9.9.1/24 interface=ether1 network=10.9.9.0
+/ip route
+add dst-address=0.0.0.0/0 gateway=198.51.100.254
+/ipv6 address
+add address=2001:db8:1::1 advertise=no interface=ether2
+/ip firewall address-list
+add address=192.0.2.16/28 list=trusted
+add address=example.com list=named
+/ip firewall filter
+add action=accept chain=input dst-port=8000-8080 in-interface-list=INTERNAL protocol=tcp
+add action=drop chain=forward dst-address=!192.0.2.0/25 in-interface=ether3 protocol=udp
+add action=accept chain=input limit=10,5:packet protocol=icmp
+add action=accept chain=input src-address-list=named
+add action=accept chain=input connection-state=established,related
+add action=drop chain=input disabled=yes
+add action=accept chain=orphan
+/ipv6 firewall filter
+add action=accept chain=input in-interface=ether2 protocol=udp dst-port=53
+"""
+
+
+def _run(usable=None):
+    cases, report = generate(parse_export(EXPORT), usable)
+    return {c["id"]: c for c in cases}, {(e["menu"], e["line"]): e for e in report}
+
+
+class GeneratorTests(unittest.TestCase):
+    def setUp(self):
+        self.cases, self.report = _run(["ether2", "ether3"])
+
+    def test_port_range_edges(self):
+        self.assertEqual(self.cases["ip4:L21:match"]["packet"]["dport"], 8001)
+        self.assertEqual(self.cases["ip4:L21:miss:dst-port"]["packet"]["dport"], 7999)
+
+    def test_include_resolves_list_members(self):
+        self.assertEqual(self.cases["ip4:L21:match"]["ingress"], "ether2")
+        self.assertEqual(self.cases["ip4:L21:miss:in-interface-list"]["ingress"], "ether3")
+
+    def test_negated_address(self):
+        self.assertEqual(self.cases["ip4:L22:match"]["packet"]["dst"], "192.0.2.128")
+        self.assertEqual(self.cases["ip4:L22:miss:dst-address"]["packet"]["dst"], "192.0.2.126")
+        self.assertEqual(self.cases["ip4:L22:match"]["route_egress"], "ether2")
+
+    def test_statuses(self):
+        status = {line: e["status"] for (menu, line), e in self.report.items() if menu == "/ip firewall filter"}
+        self.assertEqual(
+            status,
+            {
+                21: "covered",
+                22: "covered",
+                23: "not covered",
+                24: "not covered",
+                25: "not covered",
+                26: "disabled",
+                27: "unreachable",
+            },
+        )
+
+    def test_messages_have_names_only(self):
+        notes = json.dumps([e["notes"] for e in self.report.values()])
+        for value in ("10,5", "example.com", "192.0.2"):
+            self.assertNotIn(value, notes)
+
+    def test_ipv6_address_without_length_is_a_64(self):
+        self.assertEqual(self.cases["ip6:L29:match"]["packet"]["dst"], "2001:db8:1::1")
+        self.assertEqual(self.cases["ip6:L29:match"]["packet"]["src"], "2001:db8:1::2")
+
+    def test_usable_interfaces(self):
+        self.assertTrue(all(c["ingress"] in ("ether2", "ether3") for c in self.cases.values()))
+        cases, report = _run(["ether2"])
+        self.assertTrue(all(c["ingress"] == "ether2" for c in cases.values()))
+        self.assertEqual(report[("/ip firewall filter", 22)]["status"], "not covered")
+
+    def test_stable_output(self):
+        self.assertEqual(_run(["ether2", "ether3"])[0], self.cases)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -4,6 +4,7 @@ import json
 import sys
 
 import click
+from routerdebian.cases import generate
 from routerdebian.rsc import ExportParseError, parse_export
 
 
@@ -27,3 +28,27 @@ def parse_command(export, indent: int | None) -> None:
     json.dump(parsed.to_json(), sys.stdout, indent=indent, ensure_ascii=True)
     sys.stdout.write("\n")
     click.echo(f"{export.name}: {len(parsed.commands)} commands, RouterOS {parsed.routeros_version}", err=True)
+
+
+@cli.command("cases")
+@click.argument("export", type=click.File("rb"))
+@click.option("--report", type=click.File("w"), help="Write the status of each rule as JSON to this file.")
+@click.option("--interfaces", help="Comma-separated router interfaces that the probe can reach (default: all).")
+def cases_command(export, report, interfaces: str | None) -> None:
+    """Make test packets from the firewall filter rules of an export; write them as JSON lines to stdout."""
+    try:
+        parsed = parse_export(export.read().decode("utf-8", "surrogateescape"))
+    except ExportParseError as e:
+        click.echo(f"{export.name}: {e}", err=True)
+        sys.exit(1)
+    cases, statuses = generate(parsed, interfaces.split(",") if interfaces else None)
+    for case in cases:
+        sys.stdout.write(json.dumps(case, ensure_ascii=True) + "\n")
+    if report:
+        json.dump(statuses, report, indent=1)
+        report.write("\n")
+    counts: dict[str, int] = {}
+    for entry in statuses:
+        counts[entry["status"]] = counts.get(entry["status"], 0) + 1
+    summary = ", ".join(f"{n} {status}" for status, n in sorted(counts.items()))
+    click.echo(f"{export.name}: {len(cases)} cases; rules: {summary}", err=True)
