@@ -102,6 +102,12 @@ scp deb-dut.sh firewall-lab.nft rd@<deb>: && ssh rd@<deb> 'sudo sh deb-dut.sh fi
 
 `routeros.jsonl` is the output of the `rd-chr` run above, with the same `cases.jsonl`.
 
+## Sanitized copy of an export
+
+`sanitize-export.py` writes a copy of a real export for a language model or for a test case. The copy keeps the
+structure and the line numbers, and it looks like a real configuration. The docstring of the script tells which values
+change. Keep the key file and the table of names out of the repository.
+
 ## Start again
 
 `build.sh` refuses to overwrite a VM or a disk that exists. To start again, remove the VMs with `virsh undefine` and
