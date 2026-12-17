@@ -64,11 +64,16 @@ PPPoE and DHCPv6 server that does not copy the behaviour of an ISP.
   - With a delegated /64, `ia_pd 1/64 eth0/64` gave `<prefix>:4000::1/72` on eth0: 64 was the SLA ID.
   - `ia_pd 1 eth0/0/64` gave `<prefix>::1/64` on eth0, the same address as RouterOS `address=::1 from-pool=...`.
   - Both lines worked outside an `interface` block, with `allowinterfaces` for the PPP interface.
-- Rule: write `ia_pd <iaid>/<hint>/64 <interface>/0/64` for one /64 on one interface, inside an `interface` block. A
-  /72 on a LAN stops SLAAC.
-- Check: `ip -6 addr show dev <lan> scope global` after the lease.
+  - An `interface` block of dhcpcd.conf has no braces. It is the lines after `interface <name>`, up to the next
+    `interface` line. With `interface pppoe0 {` on one line, dhcpcd gave no error and sent no DHCPv6 request. With
+    `{` and `}` on their own lines, it logged "unknown option: {" and worked. Without braces,
+    `ia_pd 1/<prefix>/64 eth0/0/64` gave `<prefix>::1/64` on eth0.
+- Rule: write `ia_pd <iaid>/<hint>/64 <interface>/0/64` for one /64 on one interface, in an `interface` block without
+  braces. A /72 on a LAN stops SLAAC.
+- Check: `ip -6 addr show dev <lan> scope global` after the lease. `dhcpcd -6 -d -f <file> <wan>` must log
+  "delegated prefix".
 - Evidence: `read`, dhcpcd.conf(5) of dhcpcd 10.1.0. `lab`, dhcpcd 10.1.0 on Debian 13, 2026-12-17 (the two lines
-  without a hint). The form with a hint and the `interface` block were not tested.
+  without a hint, the form with a hint, and the `interface` block with and without braces).
 
 ## PD-06: dhcpcd has no `hook` option; `script` sets the hook
 
@@ -111,7 +116,7 @@ PPPoE and DHCPv6 server that does not copy the behaviour of an ISP.
 - Observation: pppd 2.5.2 on Debian 13 connected with `plugin pppoe.so`, `nic-<interface>` and `ifname <name>`. The
   plugin name in older guides (`rp-pppoe.so`) was not tested.
 - Rule: use `plugin pppoe.so` and give each session a fixed name with `ifname`. Firewall rules and hooks use that name.
-- Check: `journalctl -u pppd@<name>`.
+- Check: `journalctl -t pppd`.
 - Evidence: `lab` and `prod`, ppp 2.5.2 on Debian 13, 2026-12-15 and 2026-12-16.
 
 ## PPP-02: pppd does not dial again, and nothing starts it at boot by itself
@@ -135,3 +140,20 @@ PPPoE and DHCPv6 server that does not copy the behaviour of an ISP.
 - Evidence: `lab`, pppd 2.5.2 on Debian 13 and RouterOS 7.25.3, 2026-12-17 (`persist` and the restart). `read`,
   `ppp@.service` of ppp 2.5.2-1+1 (the unit). `lab`, ppp 2.5.2-1+1 and systemd 257.13-1~deb13u1 on Debian 13,
   2026-12-17 (the unit, the escaped name and the boot). The `inet ppp` stanza was not tested.
+
+## PPP-03: the PPPoE secret must work for PAP
+
+- Applies to: RouterOS `/interface pppoe-client` with no `allow=` in the export, pppd 2.5.2.
+- Observation:
+  - The HiNet PPPoE server authenticated a Debian 13 pppd session with PAP ("Login ok").
+  - The lab server required PAP. pppd with the secret only in `/etc/ppp/chap-secrets` did not authenticate. The server
+    ended each attempt with "peer refused to authenticate", and pppd tried again in a loop.
+  - The same line in `/etc/ppp/pap-secrets` gave "PAP authentication succeeded". RouterOS 7.25.3 with the export
+    settings connected to the same server.
+  - Debian 13 `/etc/ppp/options` has `auth`. The `noauth` of the peers file lets the client skip the authentication
+    of the server.
+- Rule: put the secret into `/etc/ppp/pap-secrets` and `/etc/ppp/chap-secrets`, or use `password` in the peers file
+  (mode 600). Do not rely on CHAP alone.
+- Check: `journalctl -t pppd` shows "PAP authentication succeeded" or "CHAP authentication succeeded".
+- Evidence: `prod`, ppp 2.5.2 on Debian 13 against the HiNet server, 2026-12-15 (PAP). `lab`, ppp 2.5.2 on Debian 13
+  and RouterOS 7.25.3 against a pppd PPPoE server with `require-pap`, 2026-12-17.
