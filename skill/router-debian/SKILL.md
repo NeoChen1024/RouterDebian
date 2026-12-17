@@ -44,6 +44,8 @@ level ([rule-cards.md](references/rule-cards.md)).
 - If no card covers a function, research it. Read the RouterOS manual for the installed version and the Linux man page
   or source. Write a new card with level `read`.
 - A card reaches level `lab` or `prod` only from a test or an observation. Record the versions and the date.
+- Compare the versions on the router with the versions of a card. If they are different, the card is a lead, not a
+  fact: test it again on the router, or read the source of the installed version (`apt-get source PACKAGE=VERSION`).
 
 | Area | File |
 |---|---|

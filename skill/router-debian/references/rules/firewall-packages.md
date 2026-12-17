@@ -65,3 +65,20 @@
 - Rule: drop UDP 5678 without a log rule, or the log fills with them.
 - Check: the firewall drop log after one hour.
 - Evidence: `lab` (shadow run), 2026-12-15.
+
+## FW-05: `meta ipsec` does not load in a postrouting chain; outgoing traffic needs `rt ipsec`
+
+- Applies to: RouterOS `ipsec-policy=in,...` and `ipsec-policy=out,...` in filter, NAT and mangle rules.
+- Observation:
+  - `meta ipsec exists` and `meta ipsec missing` loaded in filter chains of the input and forward hooks.
+  - In a postrouting chain, of type `nat` or `filter`, `nft -f` failed: "Could not process rule: Operation not
+    supported".
+  - `rt ipsec exists`, `rt ipsec missing` and `ipsec out reqid 1` loaded in a `nat` postrouting chain. `rt ipsec
+    missing` also loaded in filter chains of the output and postrouting hooks.
+  - nft(8): `meta ipsec` is "true if packet was ipsec encrypted"; `rt ipsec` is "route via ipsec tunnel or transport".
+- Rule: translate `ipsec-policy=in,...` with `meta ipsec` in a prerouting, input or forward chain. Translate
+  `ipsec-policy=out,...` with `rt ipsec`, for example `out,none` with `rt ipsec missing`. If the router has no
+  active IPsec policy, the matcher has no effect; write this in the report.
+- Check: `nft -c -f <file>`. With IPsec on the router, send traffic through a policy and outside it.
+- Evidence: `lab`, nftables 1.1.3-1, kernel 6.12.121+deb13-cloud-amd64, network namespace, 2026-12-17. `read`, nft(8)
+  of nftables 1.1.3-1. The match of `rt ipsec missing` with IPsec traffic was not tested.

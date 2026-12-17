@@ -110,6 +110,21 @@ PPPoE and DHCPv6 server that does not copy the behaviour of an ISP.
   7.25.3, dhcpcd 10.1.0, 2026-12-17. `noipv6rs` in this use: `prod` on the same router (default route from a hook,
   no RA route).
 
+## PD-08: a dhcpcd `script` gets its data in environment variables
+
+- Applies to: a script for dhcpcd (`script` in dhcpcd.conf), for example the translation of the `script` of a
+  RouterOS DHCPv6 client.
+- Observation:
+  - dhcpcd removes all environment variables except `PATH`. It then sets `interface`, `reason`, `protocol` and the
+    lease variables (`new_*`, `old_*`), for example `new_delegated_dhcp6_prefix`. It gives no arguments.
+  - The reason `DELEGATED6` reports a delegated prefix that dhcpcd put on an interface. `dhcpcd -V` lists the
+    variables.
+  - `script` replaces the default `/usr/lib/dhcpcd/dhcpcd-run-hooks`, so the hooks of the package do not run.
+- Rule: read `$reason`, `$interface` and the `new_*` variables in the script, not positional arguments. Do not use
+  variables of the systemd unit in the script.
+- Check: log `$reason` and `$interface` with `logger` in the script, then renew the lease.
+- Evidence: `read`, dhcpcd-run-hooks(8) and dhcpcd.conf(5) of dhcpcd-base 1:10.1.0-11+deb13u5, 2026-12-17.
+
 ## PPP-01: the PPPoE plugin of pppd 2.5 is `pppoe.so`
 
 - Applies to: `/etc/ppp/peers/*` for PPPoE sessions.

@@ -42,6 +42,20 @@
 - Check: `grep CONFIG_PPP= /boot/config-$(uname -r)`.
 - Evidence: `lab`, Debian 13, ppp 2.5.2, 2026-12-17.
 
+## HOST-05: a oneshot unit has no start timeout, and `systemctl start` waits for it
+
+- Applies to: units of `Type=oneshot` that wait for a condition, for example the translation of a RouterOS script
+  that waits for an interface.
+- Observation:
+  - A unit of `Type=oneshot` had `TimeoutStartUSec=infinity`.
+  - `systemctl start` waited until the unit ended. `systemctl start --no-block` returned at once.
+  - A deploy manifest started such a unit, which waited for a PPP session, with `systemctl enable --now`. The step
+    that starts PPP came later, so the deployment stopped at that command.
+- Rule: give a oneshot unit that waits a `TimeoutStartSec`, or let it wait in a long-running service. In a manifest,
+  start the condition first, or start the waiting unit with `--no-block`.
+- Check: `systemctl show -p TimeoutStartUSec <unit>`; after a boot, `systemctl list-jobs` shows no job.
+- Evidence: `lab`, systemd 257.13-1~deb13u1, 2026-12-17.
+
 ## IF-01: ifupdown follows the file order; a VLAN MTU needs its parent first
 
 - Applies to: ifupdown 0.8.44, `/etc/network/interfaces` with `source /etc/network/interfaces.d/*`.
@@ -117,12 +131,19 @@
     `reresolve-dns.sh` (in `/usr/share/doc/wireguard-tools/examples/reresolve-dns/`) then set the endpoint when the
     name resolved, and also after an address change. The script changes a peer only if its last handshake is more
     than 135 s old.
+  - If the name did not resolve, `wg set <if> peer <key> endpoint <name>:<port>` tried again 15 times, each time with
+    a longer delay, and exited 1 after 72 s. `WG_ENDPOINT_RESOLUTION_RETRIES` sets the number of retries (wg(8)).
+  - A oneshot unit that ran `reresolve-dns.sh` at boot for a name that did not resolve kept the boot unfinished
+    (`systemctl is-system-running`: starting) until the unit ended. See HOST-05.
 - Rule: remove the `Endpoint` lines of host names from the file for `wg setconf`. Run `reresolve-dns.sh` from a timer
   for each interface that has a host name endpoint, for example each 30 s. Do not hide the errors of `wg setconf`.
+  Limit the time of each run: set `WG_ENDPOINT_RESOLUTION_RETRIES` in the unit, or test the name first, for example
+  with `timeout 2 getent hosts <name>`.
 - Check: start the interface while the name does not resolve; then make it resolve and wait for a handshake.
 - Evidence: `lab`, rd-deb and rd-chr against far ends on rd-peer, RouterOS 7.25.3, wireguard-tools 1.0.20210914-3,
   kernel 6.12.122+deb13-amd64, ifupdown 0.8.44+deb13u1, 2026-12-17. The timer and a real boot of Debian were not
-  tested.
+  tested. The retries and the boot delay: `lab`, wireguard-tools 1.0.20210914-3, systemd 257.13-1~deb13u1,
+  2026-12-17.
 
 ## IF-06: RouterOS sends GRE keepalives by default; Linux returns them only with `accept_local`
 

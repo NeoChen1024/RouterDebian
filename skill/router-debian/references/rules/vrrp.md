@@ -124,3 +124,16 @@ priorities of its test.
   interfaces of the router, the result is not a pass.
 - Evidence: `read`, keepalived.conf(5) of keepalived 2.3.3-1. `lab`, keepalived 2.3.3-1 on Debian 13, 2026-12-17 (the
   block form, the path in the block, and the top-level definition).
+
+## VRRP-10: with `use_vmac`, a virtual address with `dev <vmac name>` disables the instance
+
+- Applies to: keepalived `use_vmac <name>` and the entries of `virtual_ipaddress`.
+- Observation:
+  - With `dev vrrp10` on the virtual address, where `vrrp10` is the name of `use_vmac`, `keepalived -t` exited 5:
+    "interface vrrp10 for ip address ... doesn't exist".
+  - keepalived itself logged the same line, made no `vrrp10` interface and entered no state.
+  - Without `dev`, keepalived made `vrrp10`, became master, and put the address on `vrrp10`.
+- Rule: do not give `dev` to the virtual addresses of an instance with `use_vmac`. keepalived puts them on the
+  macvlan interface.
+- Check: `keepalived -t` exits 0; on the master, `ip -br addr show dev vrrp10` shows the address.
+- Evidence: `lab`, keepalived 1:2.3.3-1, network namespace with a dummy interface, 2026-12-17.
