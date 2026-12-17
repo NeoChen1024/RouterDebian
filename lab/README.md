@@ -176,4 +176,17 @@ ssh rd@<peer> 'cd peer && sudo sh peer-pppoe.sh enp2s0 side-chr 20 accounts && s
 `build.sh` refuses to overwrite a VM or a disk that exists. To start again, remove the VMs with `virsh undefine` and
 the files in `$RD_DIR/vm` and `$RD_DIR/seed` by hand. Use `virsh undefine --nvram rd-chr`, because `rd-chr`
 has a UEFI variable store. Also remove the `rd-mgmt` network, `$RD_DIR/chr-admin-password` and
-`$RD_DIR/known_hosts`. The new VMs have new host keys.
+`$RD_DIR/known_hosts`. The new VMs have new host keys. If a VM has snapshots, also give `--snapshots-metadata`.
+
+## Snapshots
+
+After `provision.sh` and `chr-bootstrap.exp`, each VM gets an internal snapshot `base`. A revert to `base` removes
+all the state of an experiment, so the next experiment starts from the same state. Make the snapshot while the VM is
+shut off.
+
+```sh
+virsh -c qemu:///system snapshot-create-as rd-deb base --atomic   # rd-deb is shut off
+virsh -c qemu:///system snapshot-revert rd-deb base                # before the next experiment
+```
+
+libvirt 12.10.0 makes and reverts this snapshot for `rd-chr` too, which boots with UEFI (`lab`, 2026-12-17).

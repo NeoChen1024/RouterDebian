@@ -14,6 +14,10 @@ pkgs="python3-scapy tcpdump nftables conntrack ifupdown iproute2 ppp dhcpcd-base
 pkgs="$pkgs pppoe isc-dhcp-server radvd"
 # The kernel of the Debian cloud image has no PPP (CONFIG_PPP is not set; lab, 6.12.121+deb13-cloud-amd64).
 pkgs="$pkgs linux-image-amd64 vlan"
+# Packages that a translation of examples/home-router-1.rsc can install on rd-deb, and the tools and manuals that a
+# model uses to check its result there. provision.sh does not install them.
+pkgs="$pkgs frr unbound chrony miniupnpd-nftables snmpd rsyslog openssh-server curl jq ethtool bind9-dnsutils"
+pkgs="$pkgs man-db manpages iputils-ping traceroute"
 
 docker run --rm -v "$out:/out" "debian:$release" sh -c "
 	set -e
