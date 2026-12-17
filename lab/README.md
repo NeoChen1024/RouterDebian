@@ -52,6 +52,19 @@ export RD_SSH_KEY=$HOME/.ssh/id_ed25519.pub
 The VMs log in as `rd` (Debian) and `admin` (CHR) with the key of `RD_SSH_KEY`. `chr-bootstrap.exp` writes the CHR
 admin password to `$RD_DIR/chr-admin-password`. Use `-o UserKnownHostsFile=$RD_DIR/known_hosts` for SSH.
 
+## Access without SSH
+
+Each VM has a QEMU guest agent on a virtio serial channel. A firewall or a network change in the VM does not stop the
+agent, so the host can inspect or restore a VM that SSH cannot reach. `vm-exec.py` runs one command and returns its
+output and its exit code. On `rd-chr`, the command is a RouterOS script.
+
+```sh
+.venv/bin/python lab/vm-exec.py rd-deb 'nft list tables'
+.venv/bin/python lab/vm-exec.py --routeros rd-chr '/interface vrrp print'
+```
+
+The agent is a part of the lab, not of the router. A translation on `rd-deb` must not stop it.
+
 ## Check of the case generator
 
 `check-cases.py` checks the cases of `routerdebian cases` against the rule counters of `rd-chr`, or against

@@ -30,11 +30,19 @@ install_vm() {
 		dpkg-query -W $*"
 }
 
-install_vm 10 python3-scapy tcpdump nftables conntrack iproute2
+# qemu-guest-agent: the host reaches each VM without SSH (README.md, "Access without SSH").
+install_vm 10 python3-scapy tcpdump nftables conntrack iproute2 qemu-guest-agent
 # ifupdown: a default Debian installation has it, the cloud image does not. The lab does not install the vlan package
 # on rd-deb: a translation that needs it must say so.
-install_vm 12 nftables tcpdump conntrack iproute2 ifupdown ppp dhcpcd-base wireguard-tools keepalived linux-image-amd64
-install_vm 13 nftables tcpdump iproute2 ppp pppoe isc-dhcp-server radvd wireguard-tools keepalived linux-image-amd64
+install_vm 12 nftables tcpdump conntrack iproute2 ifupdown ppp dhcpcd-base wireguard-tools keepalived linux-image-amd64 \
+	qemu-guest-agent
+install_vm 13 nftables tcpdump iproute2 ppp pppoe isc-dhcp-server radvd wireguard-tools keepalived linux-image-amd64 \
+	qemu-guest-agent
+# The guest agent starts when udev sees its device, not when the package is installed (lab, qemu-guest-agent
+# 1:10.0.13+ds-0+deb13u1). Start it now in the VMs that do not reboot below.
+for addr in 10 12 13; do
+	$SSH "rd@$NET.$addr" 'sudo systemctl start qemu-guest-agent.service'
+done
 # The packages start their services. The lab starts each daemon by hand, with the configuration of the experiment.
 for addr in 12 13; do
 	$SSH "rd@$NET.$addr" 'for s in isc-dhcp-server radvd keepalived; do

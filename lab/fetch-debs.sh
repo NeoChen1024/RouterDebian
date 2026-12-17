@@ -14,6 +14,8 @@ pkgs="python3-scapy tcpdump nftables conntrack ifupdown iproute2 ppp dhcpcd-base
 pkgs="$pkgs pppoe isc-dhcp-server radvd"
 # The kernel of the Debian cloud image has no PPP (CONFIG_PPP is not set; lab, 6.12.121+deb13-cloud-amd64).
 pkgs="$pkgs linux-image-amd64 vlan"
+# The guest agent lets the host run commands in a VM when its network or firewall blocks SSH.
+pkgs="$pkgs qemu-guest-agent"
 # Packages that a translation of examples/home-router-1.rsc can install on rd-deb, and the tools and manuals that a
 # model uses to check its result there. provision.sh does not install them. They come with their recommended
 # packages, as on a default Debian installation (for example dns-root-data for the DNSSEC trust anchor of unbound).
