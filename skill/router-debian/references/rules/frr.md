@@ -39,11 +39,14 @@ Some cards in this file come from FRR on hosts next to the router, not on the ro
     zebra sent RAs on that interface to the ISP: each 10 s, router lifetime 30 s, `bgpRAConfigured` true. The peer
     addresses resolved through OSPFv3 on the LAN at the time of the check. The PPPoE interface has no other route to
     them, so the RAs started while OSPFv3 was not yet up after the boot (deduced from the code, not seen).
-- Rule: on a router, set `no bgp ipv6-auto-ra` if no BGP peer is an interface (unnumbered). Configure the RAs of each
-  LAN explicitly. Set it before bgpd starts, or restart bgpd after the change.
+- Observation (continued): a host with `no bgp ipv6-auto-ra` inside `router bgp` had `bgpRAConfigured` false on each
+  interface after a boot.
+- Rule: on a router, set `no bgp ipv6-auto-ra` inside `router bgp` if no BGP peer is an interface (unnumbered).
+  Configure the RAs of each LAN explicitly. Set it before bgpd starts, or restart bgpd after the change.
 - Check: `bgpRAConfigured` in `show interface json` for each interface; capture RAs on the WAN for 30 s.
 - Evidence: `prod`, FRR on Linux hosts (version not recorded), 2026-12-16. `read`, FRR 10.7.1 source (tag
-  `frr-10.7.1`). `prod`, FRR 10.7.1 on Debian 13, RAs on the PPPoE interface, 2026-12-17.
+  `frr-10.7.1`). `prod`, FRR 10.7.1 on Debian 13, RAs on the PPPoE interface, and the
+  boot of a host with the setting, 2026-12-17.
 
 ## FRR-04: `After=network-online.target` in an FRR drop-in makes an ordering cycle
 
