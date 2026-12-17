@@ -182,7 +182,8 @@ has a UEFI variable store. Also remove the `rd-mgmt` network, `$RD_DIR/chr-admin
 
 After `provision.sh` and `chr-bootstrap.exp`, each VM gets an internal snapshot `base`. A revert to `base` removes
 all the state of an experiment, so the next experiment starts from the same state. Make the snapshot while the VM is
-shut off.
+shut off. Make `base` only from new VMs. `provision.sh` adds packages but does not remove the state of an experiment,
+so after a change of the local repository, start again ([Start again](#start-again)).
 
 ```sh
 virsh -c qemu:///system snapshot-create-as rd-deb base --atomic   # rd-deb is shut off

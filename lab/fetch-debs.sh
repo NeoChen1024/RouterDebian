@@ -15,14 +15,16 @@ pkgs="$pkgs pppoe isc-dhcp-server radvd"
 # The kernel of the Debian cloud image has no PPP (CONFIG_PPP is not set; lab, 6.12.121+deb13-cloud-amd64).
 pkgs="$pkgs linux-image-amd64 vlan"
 # Packages that a translation of examples/home-router-1.rsc can install on rd-deb, and the tools and manuals that a
-# model uses to check its result there. provision.sh does not install them.
-pkgs="$pkgs frr unbound chrony miniupnpd-nftables snmpd rsyslog openssh-server curl jq ethtool bind9-dnsutils"
-pkgs="$pkgs man-db manpages iputils-ping traceroute"
+# model uses to check its result there. provision.sh does not install them. They come with their recommended
+# packages, as on a default Debian installation (for example dns-root-data for the DNSSEC trust anchor of unbound).
+target="frr unbound chrony miniupnpd-nftables snmpd rsyslog openssh-server curl jq ethtool bind9-dnsutils"
+target="$target man-db manpages iputils-ping traceroute keepalived ppp dhcpcd-base wireguard-tools nftables vlan"
 
 docker run --rm -v "$out:/out" "debian:$release" sh -c "
 	set -e
 	apt-get update -qq
 	apt-get install -y -qq --download-only --no-install-recommends $pkgs >/dev/null
+	apt-get install -y -qq --download-only $target >/dev/null
 	cp /var/cache/apt/archives/*.deb /out/
 	apt-get install -y -qq --no-install-recommends dpkg-dev >/dev/null
 	cd /out && dpkg-scanpackages . /dev/null 2>/dev/null | gzip -9 > Packages.gz
