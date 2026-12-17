@@ -6,8 +6,9 @@
 # Run it as root on rd-peer:
 #   sh peer-pppoe.sh NIC NETNS VLAN ACCOUNTS
 #   NIC:      the rd-peer NIC of the DUT link (enp2s0: rd-chr, enp3s0: rd-deb)
-#   ACCOUNTS: lines "user password prefix"; the session of the user gets that prefix, for example
-#             "lab0@example.net lab-secret 2001:db8:1:100::/64"
+#   ACCOUNTS: lines "user password prefix [ipv4]"; the session of the user gets that prefix and that IPv4 address,
+#             for example "lab0@example.net lab-secret 2001:db8:1:100::/64 198.51.100.20". Without an IPv4 address,
+#             the account of line n gets 198.51.100.(9+n).
 # Environment:
 #   RA=yes   send router advertisements on each session, with the contents of the HiNet RAs (default)
 #   RA=no    send no router advertisements
@@ -23,6 +24,13 @@ case $auth in pap | chap) ;; *) echo "peer-pppoe.sh: AUTH must be pap or chap" >
 run=/run/rd-peer/$ns
 here=$(dirname "$0")
 
+# After "ip netns del", the NIC comes back to the main namespace some time later.
+i=0
+until ip link show "$nic" > /dev/null 2>&1; do
+	i=$((i + 1))
+	[ $i -le 10 ] || { echo "peer-pppoe.sh: no NIC $nic" >&2; exit 1; }
+	sleep 1
+done
 ip netns add "$ns"
 mkdir -p "$run"
 ip link set "$nic" netns "$ns"
@@ -40,7 +48,9 @@ echo "$ra" > "$run/ra"
 # The secrets files are shared by all namespaces; the lines of a namespace end with its marker.
 for f in pap-secrets chap-secrets; do
 	grep -v "# rd-peer $ns\$" "/etc/ppp/$f" > "/etc/ppp/$f.new" || true
-	awk -v ns="$ns" 'NF && $1 !~ /^#/ { printf "\"%s\" * \"%s\" * # rd-peer %s\n", $1, $2, ns }' "$accounts" >> "/etc/ppp/$f.new"
+	# pppd gives the client the only address of its secrets line (pppoe-server -R 0.0.0.0).
+	awk -v ns="$ns" 'NF && $1 !~ /^#/ { n++; a = $4 != "" ? $4 : "198.51.100." (9 + n)
+		printf "\"%s\" * \"%s\" %s # rd-peer %s\n", $1, $2, a, ns }' "$accounts" >> "/etc/ppp/$f.new"
 	chmod 600 "/etc/ppp/$f.new"
 	mv "/etc/ppp/$f.new" "/etc/ppp/$f"
 done
@@ -62,7 +72,7 @@ ipparam $ns
 logfile $run/pppd.log
 EOF
 plugin=$(ls /usr/lib/pppd/*/pppoe.so | head -n 1)
-# -k: kernel-mode PPPoE. The IPv4 addresses come from a documentation range.
-x pppoe-server -k -g "$plugin" -I "$nic.$vid" -L 198.51.100.1 -R 198.51.100.10 -N 8 -O "$run/options" \
+# -k: kernel-mode PPPoE. -R 0.0.0.0: pppd selects the address of the client from the secrets line.
+x pppoe-server -k -g "$plugin" -I "$nic.$vid" -L 198.51.100.1 -R 0.0.0.0 -N 8 -O "$run/options" \
 	-X "$run/pppoe-server.pid"
 echo "peer-pppoe.sh: PPPoE server on $nic.$vid in namespace $ns (RA=$ra, AUTH=$auth)"

@@ -123,3 +123,42 @@
 - Evidence: `lab`, rd-deb and rd-chr against far ends on rd-peer, RouterOS 7.25.3, wireguard-tools 1.0.20210914-3,
   kernel 6.12.122+deb13-amd64, ifupdown 0.8.44+deb13u1, 2026-12-17. The timer and a real boot of Debian were not
   tested.
+
+## IF-06: RouterOS sends GRE keepalives by default; Linux returns them only with `accept_local`
+
+- Applies to: RouterOS `/interface gre` (the export does not show the default `keepalive=10s,10`), a Linux GRE
+  interface at the other end.
+- Observation:
+  - RouterOS 7.25.3 sent a keepalive each 10 s on each GRE interface: an outer packet to the far end, with an inner
+    GRE packet from the far end back to RouterOS. The far end must route the inner packet back.
+  - Without the returned keepalives, RouterOS set the link down and up again several times in 7 min. The link
+    stayed up after the Linux far end returned them.
+  - A Linux end returned the inner packet only with `net.ipv4.ip_forward = 1` and `accept_local = 1` on the GRE
+    interface. With `accept_local = 0` it dropped the packet. Linux GRE sends no keepalives.
+- Rule: on Debian, set `net.ipv4.conf.<gre>.accept_local = 1` for each GRE interface whose far end can send
+  keepalives, for example a RouterOS router. Tell the far end that Debian does not send keepalives. A Debian
+  interface does not go down when the far end stops.
+- Check: capture GRE on the WAN for 20 s: each keepalive from the far end has a reply of 24 bytes.
+- Evidence: `lab`, RouterOS 7.25.3 against a Linux far end, and keepalives in RouterOS form sent to Debian 13
+  (kernel 6.12.122+deb13-amd64), 2026-12-17. A far end that is not Linux was not tested.
+
+## IF-07: the GRE `dont-fragment` of RouterOS and the `pmtudisc` of Linux
+
+- Applies to: RouterOS `/interface gre dont-fragment=`, `ip link ... type gre [no]pmtudisc [no]ignore-df`.
+- Observation: the outer DF flag, with an inner packet with and without DF:
+
+  | Setting | Inner DF | Inner without DF |
+  |---|---|---|
+  | RouterOS `dont-fragment=no` (default) | no DF | no DF |
+  | RouterOS `dont-fragment=inherit` | DF | no DF |
+  | Linux `pmtudisc` (default of `ip tunnel` and `ip link`) | DF | DF |
+  | Linux `nopmtudisc` | DF | no DF |
+  | Linux `nopmtudisc ignore-df` | no DF | no DF |
+
+  RouterOS sent the outer packets with TTL 255. `ttl 255` with `nopmtudisc` was accepted. `pmtudisc` failed with
+  "Invalid argument" while `ignore-df` was set; `noignore-df` first made it work.
+- Rule: translate `dont-fragment=no` to `nopmtudisc ignore-df`, and `inherit` to `nopmtudisc`. Translate a fixed TTL
+  with `ttl 255`.
+- Check: `ip -d link show <gre>`; capture the outer packets of a ping with and without DF.
+- Evidence: `lab`, RouterOS 7.25.3 and Debian 13 (kernel 6.12.122+deb13-amd64, iproute2 6.15.0-1), 2026-12-17.
+  RouterOS `dont-fragment=yes` was not tested.
