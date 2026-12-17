@@ -25,14 +25,25 @@ Some cards in this file come from FRR on hosts next to the router, not on the ro
 
 ## FRR-03: BGP starts RAs that `ipv6 nd suppress-ra` does not stop
 
-- Applies to: BGP sessions with `capability extended-nexthop`.
-- Observation: bgpd sent RAs on the interfaces of these sessions. `ipv6 nd suppress-ra` and a session clear did not
-  stop them. `no bgp ipv6-auto-ra` under `router bgp` and a restart of bgpd stopped them. The RAs announced the
-  prefixes of the interface with other lifetimes than the router (see RA-03).
-- Rule: on hosts that must not send RAs, set `no bgp ipv6-auto-ra`. On the router, check that the RAs on each
-  interface are the ones that the configuration intends.
-- Check: capture RAs on the interface for 30 s.
-- Evidence: `prod`, FRR on Linux hosts (version not recorded), 2026-12-16.
+- Applies to: BGP sessions with `capability extended-nexthop` to a peer address (not to an interface).
+- Observation:
+  - bgpd sent RAs on the interfaces of these sessions. `ipv6 nd suppress-ra` and a session clear did not stop them.
+    `no bgp ipv6-auto-ra` under `router bgp` and a restart of bgpd stopped them. The RAs announced the prefixes of
+    the interface with other lifetimes than the router (see RA-03).
+  - In the source of FRR 10.7.1, each next-hop tracking update of the peer address enables RAs on the interface of
+    each next hop (`bgp_nht.c`). This occurs also for a route that is there for a short time only. bgpd disables the
+    RAs only when the configuration removes the peer or its `capability extended-nexthop` (`bgpd.c`), and only on
+    the interfaces of the next hops at that time. `no bgp ipv6-auto-ra` sets a flag and disables no RA
+    (`bgp_vty.c`).
+  - On a router with `Resolve via default: on` (`show ipv6 nht`) and an IPv6 default route over the PPPoE interface,
+    zebra sent RAs on that interface to the ISP: each 10 s, router lifetime 30 s, `bgpRAConfigured` true. The peer
+    addresses resolved through OSPFv3 on the LAN at the time of the check. The PPPoE interface has no other route to
+    them, so the RAs started while OSPFv3 was not yet up after the boot (deduced from the code, not seen).
+- Rule: on a router, set `no bgp ipv6-auto-ra` if no BGP peer is an interface (unnumbered). Configure the RAs of each
+  LAN explicitly. Set it before bgpd starts, or restart bgpd after the change.
+- Check: `bgpRAConfigured` in `show interface json` for each interface; capture RAs on the WAN for 30 s.
+- Evidence: `prod`, FRR on Linux hosts (version not recorded), 2026-12-16. `read`, FRR 10.7.1 source (tag
+  `frr-10.7.1`). `prod`, FRR 10.7.1 on Debian 13, RAs on the PPPoE interface, 2026-12-17.
 
 ## FRR-04: `After=network-online.target` in an FRR drop-in makes an ordering cycle
 
