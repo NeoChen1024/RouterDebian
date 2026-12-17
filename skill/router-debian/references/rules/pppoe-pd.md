@@ -139,7 +139,8 @@ PPPoE and DHCPv6 server that does not copy the behaviour of an ISP.
   `systemctl status` of the unit shows the peers file in the `Description` line.
 - Evidence: `lab`, pppd 2.5.2 on Debian 13 and RouterOS 7.25.3, 2026-12-17 (`persist` and the restart). `read`,
   `ppp@.service` of ppp 2.5.2-1+1 (the unit). `lab`, ppp 2.5.2-1+1 and systemd 257.13-1~deb13u1 on Debian 13,
-  2026-12-17 (the unit, the escaped name and the boot). The `inet ppp` stanza was not tested.
+  2026-12-17 (the unit, the escaped name and the boot). `lab`, ifupdown 0.8.44 on Debian 13, 2026-12-17 (an
+  `iface pppoe0 inet ppp` stanza with `provider pppoe0` and `auto`: it dialled with `ifup -a` and after a reboot).
 
 ## PPP-03: the PPPoE secret must work for PAP
 
