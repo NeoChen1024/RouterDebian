@@ -21,6 +21,13 @@ These rules apply in every stage.
 6. A Debian package can change the system when it is installed. Inspect it before it runs on the router
    ([checks.md](references/checks.md#package-audit)).
 7. Stop only the processes that you started.
+8. Before you change the firewall, the addresses or the routes of a router that you reach over the network, keep your
+   management path. Accept it at the top of the input chain. Arm an automatic rollback first, and cancel it only
+   after a new connection works. For the firewall: `nft list ruleset > /root/before.nft`, then
+   `systemd-run --unit=rollback --on-active=120 sh -c 'nft flush ruleset; nft -f /root/before.nft'`, then the
+   change; `systemctl stop rollback.timer` confirms it.
+9. If you lose the connection to a router, stop. Do not try other hosts, other accounts or other ways in. Report the
+   last change; the operator restores the router from its console.
 
 ## Stages
 
