@@ -17,7 +17,7 @@ PPPoE and DHCPv6 server that does not copy the behaviour of an ISP.
   the same across the cutover.
 - Check: compare the delegated prefixes before and after the cutover.
 - Evidence: `prod` on RouterOS 7.24 (2026-10-17); `lab` with dhcpcd 10.1.0 on a second session (2026-12-15); `prod`
-  at the cutover (same prefixes, 2026-12-16).
+  at the cutover, parallel design (same prefixes, 2026-12-16).
 
 ## PD-02: a hard kill of the PPPoE session blocks DHCPv6 for about 135 s
 

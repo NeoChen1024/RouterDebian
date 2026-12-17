@@ -21,7 +21,7 @@
 - Rule: set `accept_ra = 0` and `autoconf = 0` for `default` and for each interface that exists at boot. Remove old
   SLAAC addresses and routes at the cutover. Let the router send RAs; do not let it take them.
 - Check: `ip -6 addr show scope global` and `ip -6 route show proto kernel` on every interface; compare with the plan.
-- Evidence: `prod`, Debian 13, 2026-12-16 (seen after the cutover).
+- Evidence: `prod`, Debian 13, 2026-12-16 (seen after the cutover, parallel design).
 
 ## HOST-03: forwarding stays 0 until the firewall is loaded
 

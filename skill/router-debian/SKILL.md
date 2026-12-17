@@ -36,12 +36,12 @@ Follow [process.md](references/process.md). In short:
 
 | Stage | Output | Device changes |
 |---|---|---|
-| Inventory | A table: function, RouterOS objects, intent, proposed Debian component, open questions | None |
+| Inventory | A table: function, RouterOS objects, intent, proposed Debian component, open questions, cutover design | None |
 | Translation | Native Debian files and a deploy manifest, in a repository | None |
 | Lab | Interoperability results (VRRP, routing protocols) on isolated VLANs or namespaces | Lab only |
-| Shadow | Debian runs next to RouterOS with its own WAN session and no gateway role | Debian host |
-| Cutover | RouterOS releases the WAN, Debian takes the gateway role behind a fail-closed gate | Both |
-| After cutover | Reboot test, failover test, checks | As agreed |
+| Shadow | Debian runs next to RouterOS with its own WAN session and no gateway role (parallel design) | Debian host |
+| Cutover | RouterOS releases the WAN, Debian takes the gateway role: by VRRP, or by a replacement in a window | Both |
+| After cutover | Reboot test, checks, and a failover test if VRRP stays | As agreed |
 
 ## Rule cards
 

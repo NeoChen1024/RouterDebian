@@ -15,6 +15,10 @@ what to do and how to check it.
 - Evidence: level, versions, date, method.
 ```
 
+A card that a cutover step observed names the cutover design of that migration
+([process.md](process.md#cutover-designs)). The `prod` observations of December 2026 come from the parallel design.
+With another design, such a card is a lead: observe it again.
+
 The identifier does not change when the card changes. A removed card keeps its identifier with the text "Removed" and
 the reason.
 
