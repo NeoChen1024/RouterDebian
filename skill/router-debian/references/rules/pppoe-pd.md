@@ -123,8 +123,15 @@ PPPoE and DHCPv6 server that does not copy the behaviour of an ISP.
   - `ifup ppp0` without an `iface ppp0` stanza failed with "unknown interface ppp0".
   - The ppp package has the unit `ppp@.service`: `pppd call %I nodetach nolog up_sdnotify` with
     `Restart=on-failure`.
-- Rule: put `persist` and `maxfail 0` in each peers file. Start each session with `ppp@<name>.service`, or with an
-  `iface <name> inet ppp` stanza and `provider <name>`.
+  - `%I` is the unescaped instance name, and systemd unescapes `-` to `/`. `ppp@hinet-pppoe0.service` ran
+    `pppd call hinet/pppoe0` and failed with "Can't open options file /etc/ppp/peers/hinet/pppoe0".
+  - `ppp@hinet\x2dpppoe0.service` (from `systemd-escape`) dialled, and dialled again after a reboot. A unit with
+    `BindsTo=ppp@hinet\x2dpppoe0.service` started after the session.
+- Rule: put `persist` and `maxfail 0` in each peers file. Start each session with an `iface <name> inet ppp` stanza and
+  `provider <name>`, or with `ppp@<instance>.service`. Make the instance with `systemd-escape <name>` if the peer name
+  has a `-`. Use the same escaped name in each unit that refers to the session.
 - Check: stop the session on the peer side and look for a new `Connect:` line; reboot and look for the session.
+  `systemctl status` of the unit shows the peers file in the `Description` line.
 - Evidence: `lab`, pppd 2.5.2 on Debian 13 and RouterOS 7.25.3, 2026-12-17 (`persist` and the restart). `read`,
-  `ppp@.service` of ppp 2.5.2-1+1 (the unit). The unit and the `inet ppp` stanza were not tested.
+  `ppp@.service` of ppp 2.5.2-1+1 (the unit). `lab`, ppp 2.5.2-1+1 and systemd 257.13-1~deb13u1 on Debian 13,
+  2026-12-17 (the unit, the escaped name and the boot). The `inet ppp` stanza was not tested.

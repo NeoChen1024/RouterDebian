@@ -90,7 +90,29 @@ permanent backup with the same VRIDs, and takes the gateways when Debian is down
     as part of the block, merged the instances and did not start.
   - `keepalived -t` with that file did not stop in 20 s with five instances, and stopped with a segmentation fault
     with two instances. With the block form it ended with exit 0.
-- Rule: write `track_file` as a block in each `vrrp_instance`. Run `keepalived -t` with `timeout`, and treat a timeout
-  or a signal as a failure.
-- Check: `timeout 20 keepalived -t -f /etc/keepalived/keepalived.conf; echo $?` must print 0.
-- Evidence: `read`, keepalived.conf(5) of keepalived 2.3.3-1. `lab`, keepalived 2.3.3-1 on Debian 13, 2026-12-17.
+  - The block holds the name of a track file, not a path. A path in the block gave "track file /run/... not found,
+    ignoring...". The instance then ran with no gate: it became master while the gate file held 1. `keepalived -t`
+    ended with exit 5 and printed only this message.
+  - A top-level `track_file <name> { file <path> }` and `track_file { <name> weight 0 }` in the instance kept the
+    instance in FAULT while the file held 1, and `keepalived -t` ended with exit 0. The older top-level keyword
+    `vrrp_track_file` also worked, but keepalived logged that it is deprecated.
+- Rule: define the gate once at the top level, and name it in a `track_file` block in each `vrrp_instance`:
+
+  ```
+  track_file gate {
+      file /run/router/keepalived-gate
+  }
+  vrrp_instance vrrp1 {
+      ...
+      track_file {
+          gate weight 0
+      }
+  }
+  ```
+
+  Run `keepalived -t` with `timeout`, and treat a timeout or a signal as a failure.
+- Check: on the router, with all its interfaces present, `timeout 20 keepalived -t -f /etc/keepalived/keepalived.conf;
+  echo $?` must print 0. Exit 5 can also come from a missing track file, so read each message. On a host without the
+  interfaces of the router, the result is not a pass.
+- Evidence: `read`, keepalived.conf(5) of keepalived 2.3.3-1. `lab`, keepalived 2.3.3-1 on Debian 13, 2026-12-17 (the
+  block form, the path in the block, and the top-level definition).
