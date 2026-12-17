@@ -56,6 +56,8 @@ level ([rule-cards.md](references/rule-cards.md)).
 
 ## Translation guidance
 
+- The operator decides the design: VRRP roles, components, what to keep and what to drop. A design that a rule card
+  or a stage describes is one option. See the decisions in [process.md](references/process.md#1-inventory).
 - Translate intent, not syntax. A RouterOS rule list often holds workarounds for RouterOS limits. Ask the operator
   before you drop or merge rules.
 - RouterOS scripts, schedulers and netwatch entries become systemd units, timers or hook scripts. Write each one so that

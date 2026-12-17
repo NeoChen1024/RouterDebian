@@ -11,6 +11,12 @@ exits.
   Include functions that the operator wants to drop, with the reason.
 - Also list the state outside the router that depends on it: static routes on other devices, firewall address lists,
   DNS names, port forwards, monitoring.
+- List the decisions of the operator as open questions. The skill does not make them. Examples:
+  - the role and the priority of each VRRP router, and what happens to the RouterOS devices that stay;
+  - RouterOS scripts and netwatch entries: keep the behaviour, or replace it with a Debian design;
+  - the Debian components, if the operator wants other components than those of the rule cards;
+  - the functions to drop.
+- If nobody can answer, keep the behaviour of the export and write the question into the report.
 - Exit: the operator has read the table and answered the open questions.
 
 ## 2. Translation
@@ -50,4 +56,4 @@ exits.
 
 - Reboot the Debian router when the operator agrees. Compare a snapshot before and after.
 - Run a failover test: stop keepalived for 90 s, then start it. Measure IPv4 and IPv6 from at least two clients.
-- Keep RouterOS as a permanent VRRP backup, if a RouterOS device stays in the network. See VRRP-04 and VRRP-05.
+- If a RouterOS device stays in the network as a VRRP backup, see VRRP-04 and VRRP-05.

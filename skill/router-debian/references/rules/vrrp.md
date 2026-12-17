@@ -1,7 +1,14 @@
 # Rule cards: VRRP with keepalived and RouterOS
 
-The design that these cards support: keepalived on Debian is master with a higher priority. A RouterOS device is a
-permanent backup with the same VRIDs, and takes the gateways when Debian is down.
+The roles and the priorities of the VRRP routers are a decision of the operator (see
+[process.md](../process.md#1-inventory)). Some designs:
+
+- Debian gets the roles and the priorities of the RouterOS router in the export.
+- Debian is master with a higher priority. A RouterOS device is a permanent backup with the same VRIDs.
+- No VRRP peer stays. Debian holds the gateway addresses without VRRP.
+
+The cards apply to each design. They come from a migration with the second design. Each observation gives the
+priorities of its test.
 
 ## VRRP-01: keepalived and RouterOS interoperate with VRRPv3
 
@@ -36,8 +43,9 @@ permanent backup with the same VRIDs, and takes the gateways when Debian is down
 - Applies to: RouterOS designs that enable a backup instance only when the master fails (netwatch, scripts).
 - Observation: a RouterOS instance needed 8.8 s (3 runs) from enable to its first advert. With a permanently enabled
   backup, the failover took 3.4 s in the lab, and 2 s to 3 s in production.
-- Rule: keep the RouterOS backup instances always enabled. Do not use netwatch to enable them.
-- Check: RouterOS `/interface vrrp print` shows all instances enabled and in backup.
+- Rule: a design that enables a backup instance only on a failure adds this delay to each failover. To remove the
+  delay, keep the backup instances always enabled.
+- Check: RouterOS `/interface vrrp print` shows all backup instances enabled and in backup.
 - Evidence: `lab`, RouterOS 7.25.3, 2026-12-15; `prod`, 2026-12-16.
 
 ## VRRP-05: the RouterOS input firewall must accept the Debian adverts on every VLAN
@@ -46,7 +54,7 @@ permanent backup with the same VRIDs, and takes the gateways when Debian is down
 - Observation: a rule that dropped input from a list of client VLANs came before the rule that accepted VRRP. The
   RouterOS backup did not hear the master on those VLANs and became a second master.
 - Rule: accept IP protocol 112 from the Debian real addresses on every VRRP VLAN, before any drop rule.
-- Check: RouterOS `/interface vrrp print`: every instance is backup while Debian is master.
+- Check: RouterOS `/interface vrrp print`: every RouterOS instance is backup while the Debian instance is master.
 - Evidence: `prod`, RouterOS 7.25.3, 2026-12-16.
 
 ## VRRP-06: keepalived fails open without a gate
