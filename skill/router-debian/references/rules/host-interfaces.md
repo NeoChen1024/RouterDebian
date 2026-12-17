@@ -89,3 +89,37 @@
 - Rule: if the interfaces file uses `vlan-raw-device`, put `vlan` in the package list of the migration.
 - Check: `ifquery --list`, then `ip -d link show <vlan>` after `ifup`.
 - Evidence: `lab`, Debian 13 with ifupdown 0.8.44+deb13u1, 2026-12-17.
+
+## WG-01: `wg setconf` refuses a file with wg-quick keys
+
+- Applies to: `/etc/wireguard/*.conf` that `wg setconf` reads, for example from a `pre-up` line of ifupdown.
+- Observation: with a line `MTU = 1412`, `wg setconf` printed "Line unrecognized" and "Configuration parsing error",
+  and set nothing. `ifup` then failed for the interface. wg-quick(8) lists the keys that wg-quick handles itself:
+  `Address`, `DNS`, `MTU`, `Table`, `PreUp`, `PostUp`, `PreDown`, `PostDown` and `SaveConfig`.
+- Rule: give `wg setconf` a file without wg-quick keys, or the output of `wg-quick strip`. Set the MTU and the
+  addresses in the interfaces file.
+- Check: `wg setconf <if> <file>` by hand, then `wg show <if>`.
+- Evidence: `lab`, wireguard-tools 1.0.20210914-3 on Debian 13, 2026-12-17 (`MTU`). `read`, wg-quick(8) of the same
+  version (the list). The other keys were not tested with `wg setconf`.
+
+## WG-02: an endpoint host name that does not resolve stops `wg setconf`; RouterOS waits for it
+
+- Applies to: RouterOS `/interface wireguard peers` with `endpoint-address=<host name>`, `wg setconf` with
+  `Endpoint = <host name>:<port>`.
+- Observation:
+  - If the name did not resolve, `wg setconf` refused the whole file. `ifup` failed, and nothing tried again later.
+    At boot, the name does not resolve before the WAN and the resolver are up.
+  - RouterOS 7.25.3 booted with a name that did not resolve. It kept the interface and the peer, without an endpoint.
+    4 s after a static DNS entry for the name was added, the handshake was done.
+  - When the address of the name changed, RouterOS used the new address within 165 s. The kernel kept the old
+    address, because `wg` resolves the name only once.
+  - With the `Endpoint` lines removed before `wg setconf`, the interface came up without an endpoint.
+    `reresolve-dns.sh` (in `/usr/share/doc/wireguard-tools/examples/reresolve-dns/`) then set the endpoint when the
+    name resolved, and also after an address change. The script changes a peer only if its last handshake is more
+    than 135 s old.
+- Rule: remove the `Endpoint` lines of host names from the file for `wg setconf`. Run `reresolve-dns.sh` from a timer
+  for each interface that has a host name endpoint, for example each 30 s. Do not hide the errors of `wg setconf`.
+- Check: start the interface while the name does not resolve; then make it resolve and wait for a handshake.
+- Evidence: `lab`, rd-deb and rd-chr against far ends on rd-peer, RouterOS 7.25.3, wireguard-tools 1.0.20210914-3,
+  kernel 6.12.122+deb13-amd64, ifupdown 0.8.44+deb13u1, 2026-12-17. The timer and a real boot of Debian were not
+  tested.

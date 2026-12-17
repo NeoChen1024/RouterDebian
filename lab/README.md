@@ -159,6 +159,8 @@ ssh rd@<peer> 'cd peer && sudo sh peer-pppoe.sh enp2s0 side-chr 20 accounts && s
 
 - `RA=no` makes a peer that sends no router advertisements. Use it to see where a DUT gets its IPv6 default route.
 - To stop a peer, stop the processes of the namespace and delete the namespace (see the script).
+- `peer-wg.sh` adds the far ends of two WireGuard interfaces of the example, behind a PPPoE namespace. Give the
+  DUTs a static name for the endpoint host (`/ip dns static`, `/etc/hosts`), so that no query leaves the lab.
 - `rd-chr` gets the PPPoE and DHCPv6 lines of the export, with `ether4` as the parent interface. `rd-deb` gets the
   files of the translation, with its NIC to `rd-peer` renamed to the name in the translation.
 

@@ -109,9 +109,8 @@ capture on the probe WAN NICs of both sets showed a forwarded case packet.
   finds it only by chance.
 - In the lab, each interface of an export is a VLAN with the same name on one probe link (`lab/lab-config.py`). The
   filter sees only the interface name, so the filter decisions are the same. The case check does not check the
-  behaviour of the interface types. `rd-peer` checks PPPoE sessions and DHCPv6 prefix delegation by hand
-  ([lab/README.md](../lab/README.md#interface-types-with-rd-peer)). Tunnels, VRRP and IPv6 RAs on the LAN are not
-  checked. An address from a
+  behaviour of the interface types. `rd-peer` checks PPPoE sessions, DHCPv6 prefix delegation and WireGuard by hand
+  ([lab/README.md](../lab/README.md#interface-types-with-rd-peer)). GRE, VRRP and IPv6 RAs on the LAN are not checked. An address from a
   pool is not in the lab, and a default route of a client is a route through its interface.
 - Hardware offload, FastTrack and flowtables are not compared. Only the decision for the tested packet of a case is compared.
 - Timeouts of connection tracking are compared only if a case waits for them.
