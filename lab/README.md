@@ -4,7 +4,9 @@ This directory builds the VMs of [differential-test.md](../docs/differential-tes
 
 ## Design
 
-- Three VMs: `rd-chr` (RouterOS CHR), `rd-deb` (Debian DUT) and `rd-probe` (Debian, sends and receives the cases).
+- Four VMs: `rd-chr` (RouterOS CHR), `rd-deb` (Debian DUT), `rd-probe` (Debian, sends and receives the cases) and
+  `rd-peer` (Debian). `rd-peer` is the far end of the interface types: a PPPoE server, a DHCPv6 server, router
+  advertisements, tunnel ends and a VRRP router. It has one link to each DUT.
 - `rd-chr` boots with UEFI (OVMF without secure boot) from the fat-chr image
   (<https://github.com/tikoci/fat-chr>, release `7.25.3`). That image is the official CHR image with its boot
   partition changed from ext2 to FAT16. In the 7.25.3 images, the partition table and the second partition are
@@ -26,7 +28,12 @@ This directory builds the VMs of [differential-test.md](../docs/differential-tes
 | B LAN (trunk) | 41031 (`rd-deb` second NIC) | 41032 |
 | B WAN | 41041 (`rd-deb` third NIC) | 41042 |
 
-Management addresses: host `.1`, `rd-probe` `.10`, `rd-chr` `.11`, `rd-deb` `.12` in `RD_MGMT_NET` (default
+| Link | DUT port | `rd-peer` port |
+|---|---|---|
+| C | 41051 (`rd-chr` ether4) | 41052 (first NIC) |
+| D | 41061 (`rd-deb` fourth NIC) | 41062 (second NIC) |
+
+Management addresses: host `.1`, `rd-probe` `.10`, `rd-chr` `.11`, `rd-deb` `.12`, `rd-peer` `.13` in `RD_MGMT_NET` (default
 `192.168.253.0/24`). Set `RD_MGMT_NET` to a range that the local network and the host do not use.
 
 ## Use

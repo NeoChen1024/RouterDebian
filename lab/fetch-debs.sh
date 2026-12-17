@@ -8,8 +8,10 @@ release=${RD_RELEASE:-trixie}
 out=$RD_DIR/debs
 mkdir -p "$out"
 
-# Probe: packet tools. DUT: router components of the translated configuration.
-pkgs="python3-scapy tcpdump nftables conntrack ifupdown iproute2"
+# Probe: packet tools. DUT: router components of the translated configuration. Peer: the far end of the interface
+# types (PPPoE server, DHCPv6 server, router advertisements, tunnels, VRRP).
+pkgs="python3-scapy tcpdump nftables conntrack ifupdown iproute2 ppp dhcpcd-base wireguard-tools keepalived"
+pkgs="$pkgs pppoe isc-dhcp-server radvd"
 
 docker run --rm -v "$out:/out" "debian:$release" sh -c "
 	set -e

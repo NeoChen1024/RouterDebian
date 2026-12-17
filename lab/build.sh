@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build the lab of lab/README.md: the management network, the disks, the cloud-init seeds and the three VMs.
+# Build the lab of lab/README.md: the management network, the disks, the cloud-init seeds and the four VMs.
 # It stops if a VM, a network or a disk exists already; it never overwrites them.
 set -eu
 : "${RD_DIR:?set RD_DIR to the image directory}"
@@ -22,7 +22,7 @@ chmod 755 "$RD_DIR" "$base" "$vm" "$seed"
 die() { echo "build.sh: $*" >&2; exit 1; }
 exists_vm() { $VIRSH dominfo "$1" >/dev/null 2>&1; }
 
-for d in rd-chr rd-deb rd-probe; do
+for d in rd-chr rd-deb rd-probe rd-peer; do
 	exists_vm "$d" && die "VM $d exists"
 	[ -e "$vm/$d.qcow2" ] && die "disk $vm/$d.qcow2 exists"
 done
@@ -46,10 +46,13 @@ if [ ! -e "$chr_base" ]; then
 	rm -f "$vm/chr.raw.part"
 	mv "$chr_base.part" "$chr_base"
 fi
-chmod 444 "$chr_base" "$base/$DEB_IMG"
+# libvirt gives a backing image to its QEMU user while a VM runs, so a second build can no longer change the mode.
+for f in "$chr_base" "$base/$DEB_IMG"; do
+	[ "$(stat -c %a "$f")" = 444 ] || chmod 444 "$f"
+done
 
 qemu-img create -q -f qcow2 -F qcow2 -b "$chr_base" "$vm/rd-chr.qcow2"
-for d in rd-deb rd-probe; do
+for d in rd-deb rd-probe rd-peer; do
 	qemu-img create -q -f qcow2 -F qcow2 -b "$base/$DEB_IMG" "$vm/$d.qcow2" 8G
 done
 
@@ -160,14 +163,17 @@ EOF
 
 make_seed rd-deb 12 52:54:00:4c:02:00
 make_seed rd-probe 10 52:54:00:4c:00:00
+make_seed rd-peer 13 52:54:00:4c:03:00
 
 define_vm rd-chr 1024 1 "$vm/rd-chr.qcow2" - "$(mgmt_if 52:54:00:4c:01:00)
 $(udp_if 52:54:00:4c:01:01 41011 41012)
-$(udp_if 52:54:00:4c:01:02 41021 41022)" efi
+$(udp_if 52:54:00:4c:01:02 41021 41022)
+$(udp_if 52:54:00:4c:01:03 41051 41052)" efi
 
 define_vm rd-deb 2048 2 "$vm/rd-deb.qcow2" "$seed/rd-deb.iso" "$(mgmt_if 52:54:00:4c:02:00)
 $(udp_if 52:54:00:4c:02:01 41031 41032)
-$(udp_if 52:54:00:4c:02:02 41041 41042)" bios
+$(udp_if 52:54:00:4c:02:02 41041 41042)
+$(udp_if 52:54:00:4c:02:03 41061 41062)" bios
 
 define_vm rd-probe 2048 2 "$vm/rd-probe.qcow2" "$seed/rd-probe.iso" "$(mgmt_if 52:54:00:4c:00:00)
 $(udp_if 52:54:00:4c:00:01 41012 41011)
@@ -175,5 +181,9 @@ $(udp_if 52:54:00:4c:00:02 41022 41021)
 $(udp_if 52:54:00:4c:00:03 41032 41031)
 $(udp_if 52:54:00:4c:00:04 41042 41041)" bios
 
-for d in rd-chr rd-deb rd-probe; do $VIRSH start "$d" >/dev/null; done
+define_vm rd-peer 1024 1 "$vm/rd-peer.qcow2" "$seed/rd-peer.iso" "$(mgmt_if 52:54:00:4c:03:00)
+$(udp_if 52:54:00:4c:03:01 41052 41051)
+$(udp_if 52:54:00:4c:03:02 41062 41061)" bios
+
+for d in rd-chr rd-deb rd-probe rd-peer; do $VIRSH start "$d" >/dev/null; done
 $VIRSH list --all | grep -E ' rd-'

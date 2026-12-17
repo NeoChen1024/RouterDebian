@@ -27,4 +27,10 @@ install_vm() {
 }
 
 install_vm 10 python3-scapy tcpdump nftables conntrack iproute2
-install_vm 12 nftables tcpdump conntrack iproute2
+install_vm 12 nftables tcpdump conntrack iproute2 ppp dhcpcd-base wireguard-tools keepalived
+install_vm 13 nftables tcpdump iproute2 ppp pppoe isc-dhcp-server radvd wireguard-tools keepalived
+# The packages start their services. The lab starts each daemon by hand, with the configuration of the experiment.
+for addr in 12 13; do
+	$SSH "rd@$NET.$addr" 'for s in isc-dhcp-server radvd keepalived; do
+		if systemctl cat "$s.service" >/dev/null 2>&1; then sudo systemctl disable -q --now "$s.service"; fi; done'
+done
