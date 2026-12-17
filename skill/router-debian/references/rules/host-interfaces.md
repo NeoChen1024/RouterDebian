@@ -33,6 +33,15 @@
 - Check: `systemctl cat` of the firewall unit; `sysctl net.ipv4.ip_forward` before and after the unit starts.
 - Evidence: design used in production since 2026-12-16, Debian 13; reboot test passed 2026-12-16 (`prod`).
 
+## HOST-04: the kernel of the Debian cloud image has no PPP
+
+- Applies to: a Debian router with PPPoE sessions.
+- Observation: the cloud kernel 6.12.121+deb13-cloud-amd64 has `# CONFIG_PPP is not set`. pppd stopped with
+  "Couldn't open the /dev/ppp device". The generic kernel 6.12.122+deb13-amd64 connected.
+- Rule: install `linux-image-amd64` on a router that uses PPP. Do not use the cloud image kernel.
+- Check: `grep CONFIG_PPP= /boot/config-$(uname -r)`.
+- Evidence: `lab`, Debian 13, ppp 2.5.2, 2026-12-17.
+
 ## IF-01: ifupdown follows the file order; a VLAN MTU needs its parent first
 
 - Applies to: ifupdown 0.8.44, `/etc/network/interfaces` with `source /etc/network/interfaces.d/*`.
@@ -70,3 +79,13 @@
 - Check: `sysctl net.ipv4.conf.all.arp_ignore net.ipv4.conf.all.arp_announce`.
 - Evidence: `recalled` for both the RouterOS and the Linux behaviour. The settings are in production since 2026-12-16
   without a found problem.
+
+## IF-05: `vlan-raw-device` needs the vlan package
+
+- Applies to: ifupdown 0.8.44, a VLAN stanza with a free name, for example `iface vlan10` with `vlan-raw-device eth0`.
+- Observation: without the `vlan` package, `ifup vlan10` failed with "Cannot find device". With `vlan` 2.0.5+nmu3, the
+  same stanza made an 802.1Q VLAN with the correct ID. A name of the form `<parent>.<id>` without the package was not
+  tested.
+- Rule: if the interfaces file uses `vlan-raw-device`, put `vlan` in the package list of the migration.
+- Check: `ifquery --list`, then `ip -d link show <vlan>` after `ifup`.
+- Evidence: `lab`, Debian 13 with ifupdown 0.8.44+deb13u1, 2026-12-17.

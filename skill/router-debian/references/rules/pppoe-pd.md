@@ -1,6 +1,8 @@
 # Rule cards: PPPoE and DHCPv6 prefix delegation
 
-The observations in this file come from one ISP (HiNet, Taiwan, FTTH with PPPoE). Another ISP can behave differently.
+The `prod` observations in this file come from one ISP (HiNet, Taiwan, FTTH with PPPoE). Another ISP can behave
+differently. The `lab` observations of 2026-12-17 come from `rd-peer` ([lab/README.md](../../../../lab/README.md)), a
+PPPoE and DHCPv6 server that does not copy the behaviour of an ISP.
 
 ## PD-01: the ISP keys the delegated prefix on the DUID; keep the RouterOS DUID
 
@@ -53,6 +55,48 @@ The observations in this file come from one ISP (HiNet, Taiwan, FTTH with PPPoE)
 - Check: `nft list set inet <table> <set>` after `systemctl reload` of the firewall unit.
 - Evidence: `lab` (shadow run), nftables 1.1.3, 2026-12-15.
 
+## PD-05: the `ia_pd` form of dhcpcd for one /64 on one LAN interface
+
+- Applies to: dhcpcd 10.1.0, RouterOS `/ipv6 dhcp-client` with `pool-name` and `/ipv6 address ... from-pool`.
+- Observation:
+  - dhcpcd.conf(5) gives the form `ia_pd [iaid [/prefix/prefix_len]] [interface [/sla_id [/prefix_len [/suffix]]]]`.
+    A prefix hint is `<iaid>/<prefix>/<length>`. The page says that `ia_pd` must be in an `interface` block.
+  - With a delegated /64, `ia_pd 1/64 eth0/64` gave `<prefix>:4000::1/72` on eth0: 64 was the SLA ID.
+  - `ia_pd 1 eth0/0/64` gave `<prefix>::1/64` on eth0, the same address as RouterOS `address=::1 from-pool=...`.
+  - Both lines worked outside an `interface` block, with `allowinterfaces` for the PPP interface.
+- Rule: write `ia_pd <iaid>/<hint>/64 <interface>/0/64` for one /64 on one interface, inside an `interface` block. A
+  /72 on a LAN stops SLAAC.
+- Check: `ip -6 addr show dev <lan> scope global` after the lease.
+- Evidence: `read`, dhcpcd.conf(5) of dhcpcd 10.1.0. `lab`, dhcpcd 10.1.0 on Debian 13, 2026-12-17 (the two lines
+  without a hint). The form with a hint and the `interface` block were not tested.
+
+## PD-06: dhcpcd has no `hook` option; `script` sets the hook
+
+- Applies to: a dhcpcd configuration that calls a hook script for prefix delegation.
+- Observation: with `hook /path`, dhcpcd 10.1.0 logged "unknown option: hook" and did not run the script. With
+  `script /path`, the script ran on the lease. dhcpcd.conf(5): `script` is used instead of the default
+  `/usr/lib/dhcpcd/dhcpcd-run-hooks`, so the default hooks do not run.
+- Rule: use `script /path` in the configuration file of a dhcpcd instance that needs no default hooks. Look for
+  "unknown option" in the journal.
+- Check: `journalctl -u <dhcpcd unit> | grep -i unknown`; the state that the hook writes.
+- Evidence: `lab`, dhcpcd 10.1.0 on Debian 13, 2026-12-17. `read`, dhcpcd.conf(5) of dhcpcd 10.1.0.
+
+## PD-07: RouterOS has an IPv6 default route without RAs; dhcpcd does not
+
+- Applies to: RouterOS `/ipv6 dhcp-client add-default-route=yes` and `/interface pppoe-client add-default-route=yes`,
+  dhcpcd on the PPP interface.
+- Observation:
+  - RouterOS 7.25.3 had two IPv6 default routes over the session in `main`: one from the PPPoE client (route flag
+    `v`) and one from the DHCPv6 client (flag `d`, gateway the link-local address of the server). With
+    `default-route-tables=wan6-1`, the DHCPv6 route was only in `wan6-1`. RAs from the peer made no difference.
+  - dhcpcd 10.1.0 had an IPv6 default route only from RAs (`proto ra`). Without RAs it had none. With RAs, it put the
+    default route of each session in `main`, also of the session that RouterOS routes in `wan6-1`.
+  - `ip -6 route add default dev ppp0` without a gateway worked over the PPP session.
+- Rule: if the ISP sends no RAs, add the IPv6 default route of each session yourself, in the table that RouterOS uses.
+  Do not rely on dhcpcd for it.
+- Check: `ip -6 route show default` and `ip -6 route show table <table>` with the peer RAs on and off.
+- Evidence: `lab`, rd-peer with pppoe 4.0 and isc-dhcp-server 4.4.3, RouterOS 7.25.3, dhcpcd 10.1.0, 2026-12-17.
+
 ## PPP-01: the PPPoE plugin of pppd 2.5 is `pppoe.so`
 
 - Applies to: `/etc/ppp/peers/*` for PPPoE sessions.
@@ -61,3 +105,18 @@ The observations in this file come from one ISP (HiNet, Taiwan, FTTH with PPPoE)
 - Rule: use `plugin pppoe.so` and give each session a fixed name with `ifname`. Firewall rules and hooks use that name.
 - Check: `journalctl -u pppd@<name>`.
 - Evidence: `lab` and `prod`, ppp 2.5.2 on Debian 13, 2026-12-15 and 2026-12-16.
+
+## PPP-02: pppd does not dial again, and nothing starts it at boot by itself
+
+- Applies to: RouterOS `/interface pppoe-client`, pppd 2.5.2 with `/etc/ppp/peers/<name>`.
+- Observation:
+  - When the peer ended the session, RouterOS 7.25.3 dialled again after 6 s. pppd without `persist` stopped. pppd
+    with `persist`, `maxfail 0` and `holdoff 5` connected again after about 1 s.
+  - `ifup ppp0` without an `iface ppp0` stanza failed with "unknown interface ppp0".
+  - The ppp package has the unit `ppp@.service`: `pppd call %I nodetach nolog up_sdnotify` with
+    `Restart=on-failure`.
+- Rule: put `persist` and `maxfail 0` in each peers file. Start each session with `ppp@<name>.service`, or with an
+  `iface <name> inet ppp` stanza and `provider <name>`.
+- Check: stop the session on the peer side and look for a new `Connect:` line; reboot and look for the session.
+- Evidence: `lab`, pppd 2.5.2 on Debian 13 and RouterOS 7.25.3, 2026-12-17 (`persist` and the restart). `read`,
+  `ppp@.service` of ppp 2.5.2-1+1 (the unit). The unit and the `inet ppp` stanza were not tested.
