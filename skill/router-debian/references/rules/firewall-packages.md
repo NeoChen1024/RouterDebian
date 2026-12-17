@@ -82,3 +82,19 @@
 - Check: `nft -c -f <file>`. With IPsec on the router, send traffic through a policy and outside it.
 - Evidence: `lab`, nftables 1.1.3-1, kernel 6.12.121+deb13-cloud-amd64, network namespace, 2026-12-17. `read`, nft(8)
   of nftables 1.1.3-1. The match of `rt ipsec missing` with IPsec traffic was not tested.
+
+## FW-06: a chain without a `type ... hook` line loads, but no packet reaches it
+
+- Applies to: the nftables chains that replace the RouterOS built-in chains (`input`, `forward`, `output`, and the
+  NAT, mangle and raw chains).
+- Observation:
+  - A translation had chains `input` and `forward` with all the rules, but without a `type filter hook ...` line.
+    `nft -f` loaded the file without an error. The chains had no hook, and nothing jumped to them.
+  - The router ran with that ruleset: no packet reached the filter rules. The lab cases got no trace for any packet.
+  - With the four `type filter hook ... priority filter; policy accept;` lines added, the same rules gave the same
+    results as another translation.
+- Rule: give each chain that replaces a RouterOS built-in chain a `type ... hook ... priority ...` line, or a `jump`
+  from such a chain. A clean load does not show that the rules are in the packet path.
+- Check: `nft list chains` shows a `hook` for each translated built-in chain. Send one packet that a drop rule must
+  drop, and see the counter of that rule (`counter`) or a trace (`nft monitor trace`).
+- Evidence: `lab`, nftables 1.1.3-1, rd-deb with a trial translation and the lab cases, 2026-12-17.

@@ -41,6 +41,7 @@ Take the same snapshot before and after, and compare them.
 | Routes and policy rules | `ip route`, `ip -6 route`, `ip rule`, `ip -6 rule` |
 | Failed route installs | `vtysh -c 'show ip route' -c 'show ipv6 route'`, look for `>r` (FRR-02) |
 | nftables tables and run-time sets | `nft list tables`, `nft list set ...` (PD-04) |
+| Firewall in the packet path | `nft list chains`: each translated built-in chain has a `hook`; a test packet hits a drop rule (FW-06) |
 | Forwarding and per-interface sysctls | `sysctl -a`, filtered for `forwarding`, `accept_ra`, `autoconf`, `rp_filter` |
 | Unit states | `systemctl --failed`, and each router unit |
 | VRRP state on both sides | `journalctl -u keepalived`, RouterOS `/interface vrrp print` |
