@@ -27,7 +27,8 @@ These rules apply in every stage.
    `systemd-run --unit=rollback --on-active=120 sh -c 'nft flush ruleset; nft -f /root/before.nft'`, then the
    change; `systemctl stop rollback.timer` confirms it.
 9. If you lose the connection to a router, stop. Do not try other hosts, other accounts or other ways in. Report the
-   last change; the operator restores the router from its console.
+   last change; the operator restores the router through a path that does not use the network
+   ([process.md](references/process.md#1-inventory)).
 
 ## Stages
 

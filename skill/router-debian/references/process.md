@@ -11,11 +11,19 @@ exits.
   Include functions that the operator wants to drop, with the reason.
 - Also list the state outside the router that depends on it: static routes on other devices, firewall address lists,
   DNS names, port forwards, monitoring.
+- List the paths to the router that do not use its network configuration: a serial console, the console or the
+  QEMU guest agent of a VM, IPMI or another BMC. After a lockout (safety rules 8 and 9 of SKILL.md), the operator
+  restores the router through such a path. If the router has none, the rollback timer of rule 8 is the only
+  recovery; write this into the report.
 - List the decisions of the operator as open questions. The skill does not make them. Examples:
   - the role and the priority of each VRRP router, and what happens to the RouterOS devices that stay;
   - RouterOS scripts and netwatch entries: keep the behaviour, or replace it with a Debian design;
   - the Debian components, if the operator wants other components than those of the rule cards;
-  - the functions to drop.
+  - the functions to drop;
+  - a path that does not use the network, if the router has none, and what to keep of the existing paths. Costs: a
+    guest agent runs commands as root for each user who controls the VM on the host (lab, qemu-guest-agent
+    10.0.13); a serial
+    console needs a console server or a person at the router.
 - If nobody can answer, keep the behaviour of the export and write the question into the report.
 - Exit: the operator has read the table and answered the open questions.
 
