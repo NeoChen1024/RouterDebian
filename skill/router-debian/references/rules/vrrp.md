@@ -57,7 +57,10 @@ permanent backup with the same VRIDs, and takes the gateways when Debian is down
 - Rule: create the gate file with a closed value in `ExecStartPre` of a keepalived drop-in. A separate unit opens the
   gate when the WAN address exists and the firewall and routing units were active for a set time.
 - Check: stop the gate unit, restart keepalived: all instances must be FAULT.
-- Evidence: `lab`, keepalived 2.3.3, 2026-12-15; `prod` reboot test, 2026-12-16.
+- Observation (continued): with the gate at 1, the instance went to FAULT. A RouterOS 7.25.3 backup with priority 100
+  became master within 1 s. With the gate at 0, keepalived with priority 150 became master after 3.4 s.
+- Evidence: `lab`, keepalived 2.3.3, 2026-12-15; `prod` reboot test, 2026-12-16; `lab`, keepalived 2.3.3-1 and
+  RouterOS 7.25.3 on one VLAN, 2026-12-17.
 
 ## VRRP-07: notify scripts need a root-owned path
 
@@ -77,3 +80,17 @@ permanent backup with the same VRIDs, and takes the gateways when Debian is down
 - Rule: plan for this case. What the clients and the RouterOS backup do then is not tested.
 - Check: `ip addr show` on the `vrrpN` interfaces after a stop.
 - Evidence: `lab`, keepalived 2.3.3, 2026-12-15. A real crash of the Debian router is not tested.
+
+## VRRP-09: `track_file` in a `vrrp_instance` is a block
+
+- Applies to: keepalived 2.3.3, a `vrrp_instance` that uses a gate file (VRRP-06).
+- Observation:
+  - keepalived.conf(5) gives `track_file { <name> [weight <n>] }` in a `vrrp_instance`. The one-line form
+    `track_file chk_gate weight 0` gave "Block track_file has extra parameters". keepalived then read the next lines
+    as part of the block, merged the instances and did not start.
+  - `keepalived -t` with that file did not stop in 20 s with five instances, and stopped with a segmentation fault
+    with two instances. With the block form it ended with exit 0.
+- Rule: write `track_file` as a block in each `vrrp_instance`. Run `keepalived -t` with `timeout`, and treat a timeout
+  or a signal as a failure.
+- Check: `timeout 20 keepalived -t -f /etc/keepalived/keepalived.conf; echo $?` must print 0.
+- Evidence: `read`, keepalived.conf(5) of keepalived 2.3.3-1. `lab`, keepalived 2.3.3-1 on Debian 13, 2026-12-17.

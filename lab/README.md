@@ -163,6 +163,9 @@ ssh rd@<peer> 'cd peer && sudo sh peer-pppoe.sh enp2s0 side-chr 20 accounts && s
   DUTs a static name for the endpoint host (`/ip dns static`, `/etc/hosts`), so that no query leaves the lab.
 - `peer-gre.sh` adds the far ends of the two GRE interfaces of the example on the same host. `gre-keepalive.py`
   sends GRE keepalives in RouterOS form from that host, to see if a DUT returns them.
+- `peer-lan.sh` puts one LAN VLAN of both DUTs into one segment, for VRRP between `rd-chr` and `rd-deb`. Give
+  `rd-chr` the role and the address of the other VRRP router of the export, because both DUTs have the same
+  addresses.
 - An account with a fixed IPv4 address in the export gets that address in the fourth column of the accounts file.
   The GRE tunnels with a fixed local address need it.
 - `rd-chr` gets the PPPoE and DHCPv6 lines of the export, with `ether4` as the parent interface. `rd-deb` gets the
