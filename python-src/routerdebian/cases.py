@@ -388,6 +388,27 @@ def _elements(model: Model, condition: Condition) -> list[Condition]:
     return [Condition(key, target, negated, [r], *_edges([r], limit)) for r in condition.values]
 
 
+def _upper_edges(model: Model, condition: Condition) -> list[tuple[str, Condition]]:
+    """A condition for the upper edge of each range of an address or port condition, with a variant suffix.
+
+    The other cases use the lower edge first. A translation with a shorter prefix or a shorter port range keeps the
+    lower edge, so only a value at the upper edge finds it. The copy keeps all values of the condition; its hints are
+    the value just inside the upper edge and the value just above it.
+    """
+    if condition.target not in ("src", "dst", "sport", "dport"):
+        return []
+    limit = 65535 if condition.target in ("sport", "dport") else model.limit
+    edges = []
+    for index, (lo, hi) in enumerate(condition.values, 1):
+        if hi == lo:
+            continue
+        inside = hi - 1 if hi - lo >= 2 else hi
+        outside = [hi + 1] if hi < limit else []
+        suffix = ":high" if len(condition.values) == 1 else f"#{index}:high"
+        edges.append((suffix, Condition(condition.key, condition.target, condition.negated, condition.values, [inside], outside)))
+    return edges
+
+
 def _field(built: tuple[Packet, str | None, list[Packet]], target: str):
     packet, egress, _ = built
     return {"in": packet.ingress, "out": egress}.get(target) if target in ("in", "out") else getattr(packet, target)
@@ -736,6 +757,28 @@ def generate(export: Export, usable: list[str] | None = None) -> tuple[list[dict
                             missed += 1
                             continue
                         cases.append(_case(rule, path, variant, built))
+                for condition in rule.conditions:
+                    others = [c for c in conditions if c is not condition]
+                    for suffix, edge in _upper_edges(model, condition):
+                        for kind in ("match", "miss"):
+                            variant = f"{kind}:{condition.key}{suffix}"
+                            # A miss case of a plain condition and a match case of a negated one need a value outside.
+                            want = edge.outside if (kind == "miss") != edge.negated else edge.inside
+                            done = first if kind == "match" else misses.get(condition.key)
+                            if not want or (done and _field(done, edge.target) == want[0]):
+                                continue
+                            try:
+                                # The edge goes first, so that its hint comes before the hints of other conditions.
+                                built = _Builder(
+                                    model, path.chain, [edge] + others, edge if kind == "miss" else None, len(cases)
+                                ).build()
+                            except NotCovered as e:
+                                entry["notes"].append(f"{variant} case: {e}")
+                                continue
+                            if _field(built, edge.target) != want[0]:
+                                entry["notes"].append(f"{variant} case: the value at the edge is not usable")
+                                continue
+                            cases.append(_case(rule, path, variant, built))
             if made == 0:
                 entry["status"] = "not covered"
             elif missed or made < len(paths):

@@ -141,5 +141,37 @@ class SmallAddressTests(unittest.TestCase):
         self.assertTrue(all(":" in a for a in addresses), addresses)
 
 
+class UpperEdgeTests(unittest.TestCase):
+    """A shorter prefix or port range keeps the lower edge; only a case at the upper edge finds it."""
+
+    def setUp(self):
+        export = (
+            "# 2026-12-16 00:00:00 by RouterOS 7.25.3\n"
+            "/ip address\nadd address=192.0.2.1/24 interface=ether2 network=192.0.2.0\n"
+            "add address=198.51.100.1/24 interface=ether3 network=198.51.100.0\n"
+            "/ip route\nadd dst-address=0.0.0.0/0 gateway=198.51.100.254\n"
+            "/ip firewall filter\n"
+            "add action=drop chain=forward dst-address=10.16.0.0/16\n"
+            "add action=drop chain=forward dst-address=!10.32.0.0/16 in-interface=ether2\n"
+            "add action=accept chain=forward dst-port=13232-13247 protocol=udp\n"
+        )
+        cases, _ = generate(parse_export(export), ["ether2", "ether3"])
+        self.packets = {c["id"]: c["packet"] for c in cases}
+
+    def test_address_prefix(self):
+        # The values come from the prefix: 10.16.255.255 is its last address.
+        self.assertEqual(self.packets["ip4:L8:match:dst-address:high"]["dst"], "10.16.255.254")
+        self.assertEqual(self.packets["ip4:L8:miss:dst-address:high"]["dst"], "10.17.0.0")
+
+    def test_negated_prefix(self):
+        # A negated condition matches outside the prefix.
+        self.assertEqual(self.packets["ip4:L9:match:dst-address:high"]["dst"], "10.33.0.0")
+        self.assertEqual(self.packets["ip4:L9:miss:dst-address:high"]["dst"], "10.32.255.254")
+
+    def test_port_range(self):
+        self.assertEqual(self.packets["ip4:L10:match:dst-port:high"]["dport"], 13246)
+        self.assertEqual(self.packets["ip4:L10:miss:dst-port:high"]["dport"], 13248)
+
+
 if __name__ == "__main__":
     unittest.main()

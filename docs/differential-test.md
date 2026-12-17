@@ -58,6 +58,11 @@ A condition with a list gets a case for each element: a value or a range of a po
 list, a member of an interface list. A plain list gets a match case for each element, and a negated list gets a miss
 case for each element. A translation can lose one element of a list.
 
+The first cases of an address or port range use its lower edge. Each range with more than one value also gets two
+cases at its upper edge: the value just inside (variant suffix `:high`) and the value just above it. A translation
+with a shorter prefix or a shorter port range keeps the lower edge, so only these cases find it. If the value at the
+edge is not usable, for example because it routes back to the ingress, the report of the rule has a note.
+
 A rule with `connection-state` gets one match case for each state that it accepts. The setup packets of a case put
 the tested packet in its state:
 
