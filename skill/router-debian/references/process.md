@@ -22,8 +22,7 @@ exits.
   - the functions to drop;
   - a path that does not use the network, if the router has none, and what to keep of the existing paths. Costs: a
     guest agent runs commands as root for each user who controls the VM on the host (lab, qemu-guest-agent
-    10.0.13); a serial
-    console needs a console server or a person at the router.
+    10.0.13); a serial console needs a console server or a person at the router.
 - If nobody can answer, keep the behaviour of the export and write the question into the report.
 - Exit: the operator has read the table and answered the open questions.
 
