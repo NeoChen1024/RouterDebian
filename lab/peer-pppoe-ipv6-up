@@ -12,8 +12,8 @@ if [ -z "$prefix" ]; then
 fi
 s=$run/$iface
 mkdir -p "$s"
-# dhcpd -6 serves only on an interface with an address in a subnet6 declaration. The address is on the server
-# side of the session only; the router advertisements carry no prefix.
+# dhcpd -6 serves only on an interface with an address in a subnet6 declaration. The router advertisements
+# announce the same /64 for SLAAC on the session.
 n=$(printf %s "$iface" | tr -dc 0-9)
 ip -6 addr add "2001:db8:ffff:$n::1/64" dev "$iface"
 # A PPP interface has no hardware address, so dhcpd cannot make its DUID from it.
@@ -30,12 +30,30 @@ dhcpd -6 -q -cf "$s/dhcpd6.conf" -lf "$s/leases" -pf "$s/dhcpd.pid" "$iface" 2>>
 # The route to the delegated prefix, so that the peer can reach the LAN of the DUT.
 ip -6 route replace "$prefix" dev "$iface"
 if [ "$(cat "$run/ra")" = yes ]; then
+	# The contents and the interval of the HiNet RAs on two production sessions (prod, 2026-12-17, tcpdump for
+	# 1810 s): unicast to the link-local address of the client, about each 903 s, flag O and not M, router
+	# lifetime 4500 s, MTU 1492, a /64 with flag A (valid 86400 s, preferred 3600 s), and RDNSS.
 	cat > "$s/radvd.conf" <<CONF
 interface $iface {
 	AdvSendAdvert on;
-	AdvManagedFlag on;
-	MinRtrAdvInterval 3;
-	MaxRtrAdvInterval 10;
+	AdvManagedFlag off;
+	AdvOtherConfigFlag on;
+	MinRtrAdvInterval 675;
+	MaxRtrAdvInterval 900;
+	AdvDefaultLifetime 4500;
+	AdvLinkMTU 1492;
+	prefix 2001:db8:ffff:$n::/64 {
+		AdvOnLink on;
+		AdvAutonomous on;
+		AdvValidLifetime 86400;
+		AdvPreferredLifetime 3600;
+	};
+	RDNSS 2001:db8:ffff::53 {
+		AdvRDNSSLifetime 3600;
+	};
+	clients {
+		$LLREMOTE;
+	};
 };
 CONF
 	radvd -C "$s/radvd.conf" -p "$s/radvd.pid" -m logfile -l "$s/radvd.log"

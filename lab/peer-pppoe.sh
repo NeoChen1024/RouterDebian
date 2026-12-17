@@ -9,7 +9,7 @@
 #   ACCOUNTS: lines "user password prefix"; the session of the user gets that prefix, for example
 #             "lab0@example.net lab-secret 2001:db8:1:100::/64"
 # Environment:
-#   RA=yes   send router advertisements on each session: the managed flag and no prefix (default)
+#   RA=yes   send router advertisements on each session, with the contents of the HiNet RAs (default)
 #   RA=no    send no router advertisements
 #   AUTH=pap or AUTH=chap   the authentication that the server requires (default pap)
 # Stop: ip netns pids NETNS | xargs -r kill; ip netns del NETNS

@@ -81,21 +81,29 @@ PPPoE and DHCPv6 server that does not copy the behaviour of an ISP.
 - Check: `journalctl -u <dhcpcd unit> | grep -i unknown`; the state that the hook writes.
 - Evidence: `lab`, dhcpcd 10.1.0 on Debian 13, 2026-12-17. `read`, dhcpcd.conf(5) of dhcpcd 10.1.0.
 
-## PD-07: RouterOS has an IPv6 default route without RAs; dhcpcd does not
+## PD-07: the IPv6 default route of RouterOS does not come from RAs; that of dhcpcd does
 
 - Applies to: RouterOS `/ipv6 dhcp-client add-default-route=yes` and `/interface pppoe-client add-default-route=yes`,
   dhcpcd on the PPP interface.
 - Observation:
+  - HiNet sent RAs on both production sessions: unicast to the link-local address of the client, about each 903 s.
+    The RAs had flag O and not M, router lifetime 4500 s, MTU 1492, RDNSS, and a /64 with flag A. That /64 was not
+    the delegated prefix.
   - RouterOS 7.25.3 had two IPv6 default routes over the session in `main`: one from the PPPoE client (route flag
     `v`) and one from the DHCPv6 client (flag `d`, gateway the link-local address of the server). With
-    `default-route-tables=wan6-1`, the DHCPv6 route was only in `wan6-1`. RAs from the peer made no difference.
-  - dhcpcd 10.1.0 had an IPv6 default route only from RAs (`proto ra`). Without RAs it had none. With RAs, it put the
-    default route of each session in `main`, also of the session that RouterOS routes in `wan6-1`.
+    `default-route-tables=wan6-1`, the DHCPv6 route was only in `wan6-1`. With `forward: yes` and
+    `accept-router-advertisements: yes-if-forwarding-disabled`, RAs made no difference.
+  - dhcpcd 10.1.0 had an IPv6 default route only from RAs (`proto ra`), also with `accept_ra = 0`. Without RAs it had
+    none. With RAs like those of HiNet, it put the default route of each session in `main`, also of the session that
+    RouterOS routes in `wan6-1`. It also made a SLAAC address on each PPP interface; RouterOS made none.
   - `ip -6 route add default dev ppp0` without a gateway worked over the PPP session.
-- Rule: if the ISP sends no RAs, add the IPv6 default route of each session yourself, in the table that RouterOS uses.
-  Do not rely on dhcpcd for it.
-- Check: `ip -6 route show default` and `ip -6 route show table <table>` with the peer RAs on and off.
-- Evidence: `lab`, rd-peer with pppoe 4.0 and isc-dhcp-server 4.4.3, RouterOS 7.25.3, dhcpcd 10.1.0, 2026-12-17.
+- Rule: add the IPv6 default route of each session yourself, in the table that RouterOS uses. Set `noipv6rs` in
+  dhcpcd, so that it does not add RA routes or SLAAC addresses on the WAN.
+- Check: `ip -6 route show default`, `ip -6 route show table <table>` and `ip -6 addr show dev <ppp> scope global`.
+- Evidence: `prod`, HiNet RAs seen with tcpdump for 1810 s on a Debian router, 2026-12-17. `lab`, rd-peer with pppoe
+  4.0-1, isc-dhcp-server 4.4.3-P1-8 and radvd 2.20, RAs with and without the contents of the HiNet RAs, RouterOS
+  7.25.3, dhcpcd 10.1.0, 2026-12-17. `noipv6rs` in this use: `prod` on the same router (default route from a hook,
+  no RA route).
 
 ## PPP-01: the PPPoE plugin of pppd 2.5 is `pppoe.so`
 
