@@ -1,0 +1,10 @@
+#!/bin/sh
+# /etc/ppp/ipv6-down.d/rd-peer on rd-peer (peer-pppoe.sh installs it): stop the servers of a PPPoE session.
+iface=$1 ns=${6:-}
+s=/run/rd-peer/$ns/$iface
+[ -n "$ns" ] && [ -d "$s" ] || exit 0
+for p in "$s"/*.pid; do
+	[ -f "$p" ] && kill "$(cat "$p")" 2>/dev/null
+done
+rm -rf "$s"
+echo "$(date +%T) down $iface ${PEERNAME:-}" >> "/run/rd-peer/$ns/sessions.log"

@@ -144,6 +144,24 @@ To go back to `firewall-lab.rsc`, import `chr-clean.rsc` first. On `rd-deb`, del
 `ip netns del dut`. Then `enp2s0` is in the root namespace again, down and without VLAN interfaces. Run
 `deb-dut.sh` again.
 
+## Interface types with rd-peer
+
+The kernel of the Debian cloud image has no PPP (`# CONFIG_PPP is not set`; `lab`, 2026-12-17,
+6.12.121+deb13-cloud-amd64). `provision.sh` installs the generic kernel on `rd-deb` and `rd-peer`, and boots it.
+
+`peer-pppoe.sh` runs a PPPoE server on `rd-peer` for one DUT link. The link goes into its own network namespace, so
+both DUTs see the same addresses. Each account gets a fixed delegated prefix. The usage is in the head of the script.
+
+```sh
+scp peer-pppoe.sh peer-pppoe-ipv6-up peer-pppoe-ipv6-down accounts rd@<peer>:peer/
+ssh rd@<peer> 'cd peer && sudo sh peer-pppoe.sh enp2s0 side-chr 20 accounts && sudo sh peer-pppoe.sh enp3s0 side-deb 20 accounts'
+```
+
+- `RA=no` makes a peer that sends no router advertisements. Use it to see where a DUT gets its IPv6 default route.
+- To stop a peer, stop the processes of the namespace and delete the namespace (see the script).
+- `rd-chr` gets the PPPoE and DHCPv6 lines of the export, with `ether4` as the parent interface. `rd-deb` gets the
+  files of the translation, with its NIC to `rd-peer` renamed to the name in the translation.
+
 ## Start again
 
 `build.sh` refuses to overwrite a VM or a disk that exists. To start again, remove the VMs with `virsh undefine` and

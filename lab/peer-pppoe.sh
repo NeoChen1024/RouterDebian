@@ -1,0 +1,68 @@
+#!/bin/sh
+# The far end of the PPPoE clients of one DUT, on rd-peer: a PPPoE server on a VLAN of one DUT link, with DHCPv6
+# prefix delegation for each session. Each DUT link gets its own network namespace, so both DUTs see the same
+# addresses. The state is not persistent.
+#
+# Run it as root on rd-peer:
+#   sh peer-pppoe.sh NIC NETNS VLAN ACCOUNTS
+#   NIC:      the rd-peer NIC of the DUT link (enp2s0: rd-chr, enp3s0: rd-deb)
+#   ACCOUNTS: lines "user password prefix"; the session of the user gets that prefix, for example
+#             "lab0@example.net lab-secret 2001:db8:1:100::/64"
+# Environment:
+#   RA=yes   send router advertisements on each session: the managed flag and no prefix (default)
+#   RA=no    send no router advertisements
+#   AUTH=pap or AUTH=chap   the authentication that the server requires (default pap)
+# Stop: ip netns pids NETNS | xargs -r kill; ip netns del NETNS
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+[ $# -eq 4 ] || { echo "usage: peer-pppoe.sh NIC NETNS VLAN ACCOUNTS" >&2; exit 2; }
+nic=$1 ns=$2 vid=$3 accounts=$4
+ra=${RA:-yes} auth=${AUTH:-pap}
+case $ra in yes | no) ;; *) echo "peer-pppoe.sh: RA must be yes or no" >&2; exit 2 ;; esac
+case $auth in pap | chap) ;; *) echo "peer-pppoe.sh: AUTH must be pap or chap" >&2; exit 2 ;; esac
+run=/run/rd-peer/$ns
+here=$(dirname "$0")
+
+ip netns add "$ns"
+mkdir -p "$run"
+ip link set "$nic" netns "$ns"
+x() { ip netns exec "$ns" "$@"; }
+x ip link set lo up
+x ip link set "$nic" up
+x ip link add link "$nic" name "$nic.$vid" type vlan id "$vid"
+x ip link set "$nic.$vid" up
+# radvd sends router advertisements only if the host forwards IPv6.
+x sysctl -qw net.ipv6.conf.all.forwarding=1
+
+# The session scripts read the accounts and the RA setting from the run directory of the namespace.
+awk 'NF && $1 !~ /^#/ { print $1, $3 }' "$accounts" > "$run/accounts"
+echo "$ra" > "$run/ra"
+# The secrets files are shared by all namespaces; the lines of a namespace end with its marker.
+for f in pap-secrets chap-secrets; do
+	grep -v "# rd-peer $ns\$" "/etc/ppp/$f" > "/etc/ppp/$f.new" || true
+	awk -v ns="$ns" 'NF && $1 !~ /^#/ { printf "\"%s\" * \"%s\" * # rd-peer %s\n", $1, $2, ns }' "$accounts" >> "/etc/ppp/$f.new"
+	chmod 600 "/etc/ppp/$f.new"
+	mv "/etc/ppp/$f.new" "/etc/ppp/$f"
+done
+install -m 755 "$here/peer-pppoe-ipv6-up" /etc/ppp/ipv6-up.d/rd-peer
+install -m 755 "$here/peer-pppoe-ipv6-down" /etc/ppp/ipv6-down.d/rd-peer
+
+# The AppArmor profile of dhcpd allows one PID file only, and this peer runs one dhcpd for each session. rd-peer
+# emulates a provider and is not a system under test, so the profile is removed until the next boot.
+apparmor_parser -R /etc/apparmor.d/usr.sbin.dhcpd 2>/dev/null || true
+
+cat > "$run/options" <<EOF
+require-$auth
+lcp-echo-interval 10
+lcp-echo-failure 3
++ipv6
+ipv6 ::1,
+nodefaultroute
+ipparam $ns
+logfile $run/pppd.log
+EOF
+plugin=$(ls /usr/lib/pppd/*/pppoe.so | head -n 1)
+# -k: kernel-mode PPPoE. The IPv4 addresses come from a documentation range.
+x pppoe-server -k -g "$plugin" -I "$nic.$vid" -L 198.51.100.1 -R 198.51.100.10 -N 8 -O "$run/options" \
+	-X "$run/pppoe-server.pid"
+echo "peer-pppoe.sh: PPPoE server on $nic.$vid in namespace $ns (RA=$ra, AUTH=$auth)"

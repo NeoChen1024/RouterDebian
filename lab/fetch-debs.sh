@@ -12,6 +12,8 @@ mkdir -p "$out"
 # types (PPPoE server, DHCPv6 server, router advertisements, tunnels, VRRP).
 pkgs="python3-scapy tcpdump nftables conntrack ifupdown iproute2 ppp dhcpcd-base wireguard-tools keepalived"
 pkgs="$pkgs pppoe isc-dhcp-server radvd"
+# The kernel of the Debian cloud image has no PPP (CONFIG_PPP is not set; lab, 6.12.121+deb13-cloud-amd64).
+pkgs="$pkgs linux-image-amd64 vlan"
 
 docker run --rm -v "$out:/out" "debian:$release" sh -c "
 	set -e

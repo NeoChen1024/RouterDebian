@@ -1,0 +1,43 @@
+#!/bin/sh
+# /etc/ppp/ipv6-up.d/rd-peer on rd-peer (peer-pppoe.sh installs it): when IPv6CP of a PPPoE session is up, start a
+# DHCPv6 server that delegates the prefix of the user, and radvd if the namespace sends router advertisements.
+# pppd gives: $1 interface, $6 ipparam (the namespace), PEERNAME (the user).
+iface=$1 ns=${6:-}
+run=/run/rd-peer/$ns
+[ -n "$ns" ] && [ -f "$run/accounts" ] || exit 0
+prefix=$(awk -v u="${PEERNAME:-}" '$1 == u { print $2 }' "$run/accounts")
+if [ -z "$prefix" ]; then
+	echo "rd-peer: no prefix for user ${PEERNAME:-?}" >> "$run/sessions.log"
+	exit 0
+fi
+s=$run/$iface
+mkdir -p "$s"
+# dhcpd -6 serves only on an interface with an address in a subnet6 declaration. The address is on the server
+# side of the session only; the router advertisements carry no prefix.
+n=$(printf %s "$iface" | tr -dc 0-9)
+ip -6 addr add "2001:db8:ffff:$n::1/64" dev "$iface"
+# A PPP interface has no hardware address, so dhcpd cannot make its DUID from it.
+cat > "$s/dhcpd6.conf" <<CONF
+server-duid LL ethernet 02:00:00:00:00:01;
+default-lease-time 3600;
+max-lease-time 7200;
+subnet6 2001:db8:ffff:$n::/64 {
+	prefix6 ${prefix%/*} ${prefix%/*} /${prefix#*/};
+}
+CONF
+: > "$s/leases"
+dhcpd -6 -q -cf "$s/dhcpd6.conf" -lf "$s/leases" -pf "$s/dhcpd.pid" "$iface" 2>> "$s/dhcpd.log"
+# The route to the delegated prefix, so that the peer can reach the LAN of the DUT.
+ip -6 route replace "$prefix" dev "$iface"
+if [ "$(cat "$run/ra")" = yes ]; then
+	cat > "$s/radvd.conf" <<CONF
+interface $iface {
+	AdvSendAdvert on;
+	AdvManagedFlag on;
+	MinRtrAdvInterval 3;
+	MaxRtrAdvInterval 10;
+};
+CONF
+	radvd -C "$s/radvd.conf" -p "$s/radvd.pid" -m logfile -l "$s/radvd.log"
+fi
+echo "$(date +%T) up $iface ${PEERNAME:-} $prefix" >> "$run/sessions.log"
