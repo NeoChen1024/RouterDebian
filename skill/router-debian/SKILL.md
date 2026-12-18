@@ -15,8 +15,10 @@ These rules apply in every stage.
 1. Export the configuration of a device before you change it. Keep secrets on the device or in a private store.
 2. Change a real device only when the operator asks for that change. A plan, a dry run or a lab is not such a request.
 3. Write secrets as placeholders (`@@NAME@@`). Never print a secret, an `export show-sensitive` file or a key.
-   Some status commands print keys, for example `wg show IF dump` and `wg showconf` (WG-03). Before you run a
-   status command on a host with secrets, make sure that its output has no secret.
+   Keep each secret in its own file, and let the program read that file by its path: `wg set IF private-key FILE`
+   (WG-04), `@FILE` in the pppd secrets files (PPP-04). A secret inside another file leaks through each tool that
+   shows that file, also `sh -x`; insert one (`deploy-manifest --secrets`) only for a program that cannot read a
+   file. Some status commands print keys (WG-03).
 4. Give every claim its source: a command output, a document, a source file or a rule card. Say what was not checked.
 5. A round trip through the same code is not independent evidence. Compare RouterOS and Debian behaviour on real
    packets, or compare with a published value.

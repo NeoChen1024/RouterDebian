@@ -8,6 +8,7 @@
 # is one file: the path in SOURCE_DIR, the absolute target path, user:group, and the octal mode.
 #
 # Each @@NAME@@ in a source file becomes the contents of DIR/NAME (without its last newline), if --secrets is given.
+# Prefer files that name the secret file by its path (rule 3 of SKILL.md); insert only for a program that cannot.
 # The script never prints a secret. Without --check, it installs each file with install(1); a missing parent
 # directory gets root:root 0755, and prints "changed" or "same". With --check, it changes nothing and prints "same",
 # "differs", "missing", "owner" or "mode" for each file. Exit status: 0 if all files are the same (--check) or

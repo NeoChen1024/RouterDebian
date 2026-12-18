@@ -216,6 +216,21 @@
 - Check: search the logs of the agent for the key, after a run in the lab.
 - Evidence: `lab`, wireguard-tools 1.0.20210914-3 on Debian 13, 2026-12-18.
 
+## WG-04: read the private key from its file; `wg setconf` and `wg syncconf` remove it
+
+- Applies to: WireGuard interfaces whose private key is in a secret file.
+- Observation:
+  - A file without `PrivateKey`, then `wg set IF private-key FILE`, gave the public key of the file and a handshake
+    with the lab far end.
+  - A second `wg setconf IF FILE` with the same file set the private key to "(none)". `wg syncconf` did the same.
+  - In a trial, the key was inserted into the file of `wg setconf`. `sh -x` of a script that read that file printed
+    the key into the log of the agent.
+- Rule: keep `PrivateKey` out of the file. After each `wg setconf` or `wg syncconf`, run
+  `wg set IF private-key FILE` in the same script. Change an endpoint with `wg set`, not with the whole file.
+- Check: `wg show IF public-key` is the output of `wg pubkey < FILE`, after a boot and after each script that applies
+  the file.
+- Evidence: `lab`, wireguard-tools 1.0.20210914-3 on Debian 13, lab far end on rd-peer, 2026-12-18.
+
 ## IF-06: RouterOS sends GRE keepalives by default; Linux returns them only with `accept_local`
 
 - Applies to: RouterOS `/interface gre` (the export does not show the default `keepalive=10s,10`), a Linux GRE

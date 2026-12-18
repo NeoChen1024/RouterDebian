@@ -173,3 +173,14 @@ PPPoE and DHCPv6 server that does not copy the behaviour of an ISP.
 - Check: `journalctl -t pppd` shows "PAP authentication succeeded" or "CHAP authentication succeeded".
 - Evidence: `prod`, ppp 2.5.2 on Debian 13 against the HiNet server, 2026-12-15 (PAP). `lab`, ppp 2.5.2 on Debian 13
   and RouterOS 7.25.3 against a pppd PPPoE server with `require-pap`, 2026-12-17.
+
+## PPP-04: pppd reads a secret from a file with `@FILE`
+
+- Applies to: `/etc/ppp/pap-secrets` and `/etc/ppp/chap-secrets` for a PPPoE account.
+- Observation: with the line `"USER" * @/path/to/file`, pppd read the password from the file, and PAP
+  authentication against the lab ISP server succeeded. With a file that does not exist, pppd logged "can't open
+  indirect secret file" and exited 16. pppd(8) documents a secret that starts with `@` as a file name.
+- Rule: write `@FILE` into both secrets files (PPP-03) instead of the password.
+- Check: dial once; `journalctl -u <ppp unit>` shows "PAP authentication succeeded" or "Login ok".
+- Evidence: `lab`, ppp 2.5.2-1+1 on Debian 13, 2026-12-18. `read`, pppd(8) of the same version.
+
