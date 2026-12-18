@@ -21,6 +21,7 @@ Do this on a Debian host that becomes a router.
 - Services that bind every new address, for example overlay network agents.
 - Firewall tables from the host era. Disable them or merge them into the router firewall.
 - Static routes, DNS settings and DHCP clients from the host era.
+- Other hosts that allow this host by its address: firewalls, SNMP, SSH.
 - Network managers that run next to the router tools, for example systemd-networkd of a cloud image (HOST-06).
 
 ## Before the cutover
