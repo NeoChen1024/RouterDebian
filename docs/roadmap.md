@@ -36,8 +36,8 @@ A trial passes if all these items are true:
 
 - Scope: the example export, the parallel design, an answer file. Model: DeepSeek V4.1 Flash.
 - Condition: three trials on one revision pass.
-- State: single trials pass. The lab has three copies on one host ([lab/README.md](../lab/README.md)), for three
-  trials at the same time. Two trials ran at the same time on the second and third copy and passed.
+- State: complete, on skill revision c42bc82. The owner accepted three passed trials: one alone, and two at the
+  same time on two lab copies.
 
 ## M2: the inventory asks the operator correctly
 
