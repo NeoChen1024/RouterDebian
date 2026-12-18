@@ -52,6 +52,27 @@ export RD_SSH_KEY=$HOME/.ssh/id_ed25519.pub
 The VMs log in as `rd` (Debian) and `admin` (CHR) with the key of `RD_SSH_KEY`. `chr-bootstrap.exp` writes the CHR
 admin password to `$RD_DIR/chr-admin-password`. Use `-o UserKnownHostsFile=$RD_DIR/known_hosts` for SSH.
 
+## More than one lab on one host
+
+Each lab copy needs its own names, its own management range and its own UDP ports. Set these variables for
+`build.sh`, `provision.sh` and `chr-bootstrap.exp`. The defaults give the first lab.
+
+| Variable | Default | Use |
+|---|---|---|
+| `RD_LAB` | `rd` | Prefix of the VM names, the network (`RD_LAB-mgmt`) and the bridge (`RD_LABmgmt`). |
+| `RD_MGMT_NET` | `192.168.253` | Management /24. |
+| `RD_PORT_BASE` | `41000` | The UDP link ports are this number plus the last two digits of the ports in the tables above. |
+
+```sh
+RD_LAB=rd2 RD_MGMT_NET=192.168.252 RD_PORT_BASE=42000 ./build.sh
+```
+
+- The guest host names and the MAC addresses are the same in each lab copy. The copies share `base/`, the local
+  package repository and `known_hosts`.
+- `chr-bootstrap.exp` writes the password of another copy to `$RD_DIR/RD_LAB-chr-admin-password`.
+- `chr-bootstrap.exp` does not add the CHR host key to `known_hosts`. Connect once with
+  `-o StrictHostKeyChecking=accept-new` before a script uses `BatchMode`.
+
 ## Access without SSH
 
 Each VM has a QEMU guest agent on a virtio serial channel. A firewall or a network change in the VM does not stop the
@@ -188,8 +209,8 @@ ssh rd@<peer> 'cd peer && sudo sh peer-pppoe.sh enp2s0 side-chr 20 accounts && s
 
 `build.sh` refuses to overwrite a VM or a disk that exists. To start again, remove the VMs with `virsh undefine` and
 the files in `$RD_DIR/vm` and `$RD_DIR/seed` by hand. Use `virsh undefine --nvram rd-chr`, because `rd-chr`
-has a UEFI variable store. Also remove the `rd-mgmt` network, `$RD_DIR/chr-admin-password` and
-`$RD_DIR/known_hosts`. The new VMs have new host keys. If a VM has snapshots, also give `--snapshots-metadata`.
+has a UEFI variable store. Also remove the `rd-mgmt` network (`RD_LAB-mgmt` for another copy),
+`$RD_DIR/chr-admin-password` and `$RD_DIR/known_hosts`. The new VMs have new host keys. If a VM has snapshots, also give `--snapshots-metadata`.
 
 ## Snapshots
 

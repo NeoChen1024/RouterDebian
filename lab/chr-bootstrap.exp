@@ -1,21 +1,24 @@
 #!/usr/bin/expect -f
 # First login on the serial console of rd-chr: set the admin password, the management address and the SSH key.
 # The CHR image has the user "admin" with an empty password and asks for a new password at the first login.
-# The new password goes to $RD_DIR/chr-admin-password (mode 600), not to the repository.
-# Environment: RD_DIR, RD_SSH_KEY, optional RD_MGMT_NET (first three octets, default 192.168.253).
+# The new password goes to $RD_DIR/chr-admin-password (mode 600), not to the repository. For another lab (RD_LAB),
+# the file is $RD_DIR/RD_LAB-chr-admin-password.
+# Environment: RD_DIR, RD_SSH_KEY, optional RD_MGMT_NET (first three octets, default 192.168.253), optional RD_LAB
+# (name prefix of the lab, default rd).
 set timeout 30
 foreach v {RD_DIR RD_SSH_KEY} {
 	if {![info exists env($v)]} { puts stderr "chr-bootstrap.exp: set $v"; exit 1 }
 }
 set net [expr {[info exists env(RD_MGMT_NET)] ? $env(RD_MGMT_NET) : "192.168.253"}]
-set pwfile "$env(RD_DIR)/chr-admin-password"
+set lab [expr {[info exists env(RD_LAB)] ? $env(RD_LAB) : "rd"}]
+set pwfile [expr {$lab eq "rd" ? "$env(RD_DIR)/chr-admin-password" : "$env(RD_DIR)/$lab-chr-admin-password"}]
 if {[file exists $pwfile]} { puts stderr "chr-bootstrap.exp: $pwfile exists; the CHR is bootstrapped already"; exit 1 }
 set f [open $env(RD_SSH_KEY)]; set key [string trim [read $f]]; close $f
 set pw [exec openssl rand -hex 16]
 
 proc fail {msg} { puts stderr "\nchr-bootstrap.exp: $msg"; exit 1 }
 
-spawn virsh -c qemu:///system console rd-chr --force
+spawn virsh -c qemu:///system console $lab-chr --force
 expect "Escape character" {} timeout { fail "no console" }
 send "\r"
 # "+ct" turns off colours and terminal detection (recalled, not read in the RouterOS manual).
