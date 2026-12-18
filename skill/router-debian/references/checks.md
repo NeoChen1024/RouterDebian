@@ -27,7 +27,8 @@ Do this on a Debian host that becomes a router.
 ## Before the cutover
 
 - All syntax checks of the deploy manifest pass.
-- `systemd-analyze verify` on the router units shows no ordering cycle (FRR-04).
+- Each router unit that is ordered before `network-pre.target` has `DefaultDependencies=no` (HOST-09).
+  `systemd-analyze verify` does not find an ordering cycle of the boot.
 - The gate keeps keepalived in FAULT when the gate file is missing (VRRP-06).
 - The RouterOS backup accepts VRRP from the Debian real addresses on every VLAN (VRRP-05).
 - The RouterOS PPPoE clients can be disabled cleanly, and the DUIDs and prefix hints are in dhcpcd (PD-01, PD-02).
@@ -39,6 +40,7 @@ Take the same snapshot before and after, and compare them.
 
 | Item | Command |
 |---|---|
+| Boot state and ordering cycles | `boot-check` (HOST-09, FRR-04) |
 | Interfaces, MTU, link-local addresses | `ip -d link`, `ip addr` (IF-01, IF-02, IF-03) |
 | Routes and policy rules | `ip route`, `ip -6 route`, `ip rule`, `ip -6 rule` (HOST-06) |
 | Failed route installs | `vtysh -c 'show ip route' -c 'show ipv6 route'`, look for `>r` (FRR-02) |

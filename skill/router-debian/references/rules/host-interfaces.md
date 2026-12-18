@@ -114,6 +114,29 @@
   time.
 - Evidence: `lab`, systemd 257.13-1~deb13u1 on Debian 13, 2026-12-18. `read`, systemd.timer(5) of the same version.
 
+## HOST-09: a unit before `network-pre.target` needs `DefaultDependencies=no`
+
+- Applies to: a unit that loads the firewall or other settings before the network, for example a firewall service.
+- Observation:
+  - systemd.service(5): without `DefaultDependencies=no`, a service is ordered after `sysinit.target` and
+    `basic.target`. Debian's `nftables.service` has `DefaultDependencies=no` and `Before=network-pre.target`.
+  - A oneshot unit had `Before=network-pre.target networking.service` and default dependencies. On the lab image
+    with cloud-init, the boot had ordering cycles through `cloud-init-network.service` and `sysinit.target`.
+  - To break a cycle, systemd deletes a start job. Three boots deleted different jobs: `cloud-init-network.service`;
+    `dbus.socket`, `uuidd.socket` and `cloud-init-network.service`; `networking.service` and
+    `systemd-networkd-wait-online.service`.
+  - In the boot without `networking.service`, ifupdown configured no interface. The state was `running`, and
+    `systemctl --failed` showed no unit. In the other boots, the state stayed `starting`.
+  - With `DefaultDependencies=no`, the boot had no cycle and the state was `running`.
+  - `systemd-analyze verify` on the unit and on `default.target` reported no cycle, with or without the setting.
+  - In one lab trial, the agent reported the waiting cloud-init jobs as a property of the image.
+- Rule: give each unit that is ordered before `network-pre.target` the setting `DefaultDependencies=no`, as
+  `nftables.service` has. After each reboot, run `boot-check`.
+- Check: `boot-check`. It shows the ordering cycles from the messages of systemd. A search of the whole journal also
+  finds the logged command line of the search itself (sudo, qemu-ga).
+- Evidence: `lab`, systemd 257.13-1~deb13u1 and cloud-init 25.1.4-1+deb13u1 on Debian 13, 2026-12-18. `read`,
+  systemd.service(5) of the same version. A host without cloud-init was not tested.
+
 ## IF-01: ifupdown follows the file order; a VLAN MTU needs its parent first
 
 - Applies to: ifupdown 0.8.44, `/etc/network/interfaces` with `source /etc/network/interfaces.d/*`.

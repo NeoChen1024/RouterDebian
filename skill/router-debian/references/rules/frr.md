@@ -60,9 +60,8 @@ Some cards in this file come from FRR on hosts next to the router, not on the ro
 - Applies to: systemd drop-ins for `frr.service`.
 - Observation: `frr.service` has `Before=network.target`. A drop-in with `After=network-online.target` made a cycle.
   At boot systemd deleted the start job of `network.target`, and a unit that needed `network.target` did not start.
-- Rule: do not order FRR after `network-online.target`. Wait for the needed addresses in `ExecStartPre`. Run
-  `systemd-analyze verify` on the unit set before a reboot.
-- Check: `journalctl -b | grep -i 'ordering cycle'`.
+- Rule: do not order FRR after `network-online.target`. Wait for the needed addresses in `ExecStartPre`.
+- Check: `boot-check` after a reboot (HOST-09). `systemd-analyze verify` did not find the cycle of HOST-09.
 - Evidence: `prod`, systemd on a Linux host, 2026-10-14.
 
 ## FRR-05: two `vtysh` configuration commands at the same time can fail

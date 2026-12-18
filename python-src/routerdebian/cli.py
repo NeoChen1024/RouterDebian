@@ -6,6 +6,7 @@ import sys
 import click
 from routerdebian.cases import generate
 from routerdebian.comments import compare
+from routerdebian.ifnames import check, read_map
 from routerdebian.rsc import ExportParseError, parse_export
 
 
@@ -78,3 +79,25 @@ def comments_command(export, nft_files) -> None:
         err=True,
     )
     sys.exit(1 if result["missing"] else 0)
+
+
+@cli.command("ifnames")
+@click.argument("interface_map", type=click.File("r"))
+@click.argument("nft_files", nargs=-1, required=True, type=click.File("r"))
+@click.option("--known", multiple=True, help="A Debian interface name that the map does not have (repeatable).")
+def ifnames_command(interface_map, nft_files, known: tuple[str, ...]) -> None:
+    """Check that each interface name in NFT_FILES is a Debian name of INTERFACE_MAP.
+
+    INTERFACE_MAP has one line for each RouterOS interface: the RouterOS name, a space, the Debian name. Writes JSON
+    to stdout: the RouterOS names that the Debian side renamed, and the names that the map does not have. Exits 1 if
+    there is one.
+    """
+    result = check(read_map(interface_map.read()), [(f.name, f.read()) for f in nft_files], list(known))
+    json.dump(result, sys.stdout, indent=1, ensure_ascii=False)
+    sys.stdout.write("\n")
+    click.echo(
+        f"{result['names']} interface names, {len(result['routeros_names'])} RouterOS names with another Debian name, "
+        f"{len(result['unknown'])} names not in the map",
+        err=True,
+    )
+    sys.exit(1 if result["routeros_names"] or result["unknown"] else 0)

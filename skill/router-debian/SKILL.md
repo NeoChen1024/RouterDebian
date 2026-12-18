@@ -41,12 +41,15 @@ These rules apply in every stage.
 
 The scripts in [scripts/](scripts/) do the fixed procedures. Each script has its usage in its first lines. Before the
 first change, install them on the router: `install -o root -g root -m 755 rollback-apply deploy-manifest
-/usr/local/sbin/`.
+boot-check /usr/local/sbin/`.
 
 - `rollback-apply`: a change with an automatic rollback (rule 8, HOST-08).
 - `deploy-manifest`: installs the files of the manifest with their owner and mode, and inserts the secrets from a
   directory; `--check` compares them with the router (HOST-07).
+- `boot-check`: after a boot, shows the system state, failed units, queued jobs and ordering cycles (HOST-09).
 - `routerdebian comments` (repository tool): lists the filter rule comments that the nftables files do not have.
+- `routerdebian ifnames` (repository tool): lists the interface names of the nftables files that are not a Debian
+  name of the interface map, for example a RouterOS name that kept its place in a rule.
 
 ## Stages
 
@@ -104,6 +107,9 @@ so they find errors that a review by the same agent can miss: a lost list elemen
   gives each rule a status.
 - Copy the RouterOS comment of each filter rule byte for byte into the nftables comment: the lab check finds the rule
   by it. Before the check, run `routerdebian comments EXPORT FILE.nft...`; it must list no missing comment.
+- Keep an interface map: one line for each RouterOS interface, with the RouterOS name, a space and the Debian name.
+  nft loads a rule with a wrong interface name without an error, and the rule matches no packet. Run `routerdebian
+  ifnames MAP FILE.nft...` on all nftables files; it must list no name. Give a Debian-only interface with `--known`.
 - The rules with the status "covered" are checked in the lab. Review the other rules by hand: "partly covered", "not
   covered", "disabled" and "unreachable". List them, with the result of the review, in the translation output.
 - The tools do not make cases for the NAT, mangle and raw menus. Review those rules by hand, and test each port
