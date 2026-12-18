@@ -56,6 +56,45 @@
 - Check: `systemctl show -p TimeoutStartUSec <unit>`; after a boot, `systemctl list-jobs` shows no job.
 - Evidence: `lab`, systemd 257.13-1~deb13u1, 2026-12-17.
 
+## HOST-06: systemd-networkd removes policy rules and routes that it does not manage
+
+- Applies to: a Debian router where systemd-networkd runs next to ifupdown, pppd, dhcpcd or FRR. In the lab, the
+  Debian 13 cloud image ran systemd-networkd for the interface of its cloud-init network configuration (netplan).
+- Observation:
+  - When systemd-networkd started, it removed the IPv4 and IPv6 policy rules that no `.network` file configures. It
+    also removed routes without a device (blackhole routes) of each protocol, in the main table and in other tables.
+  - Routes through an interface that systemd-networkd does not manage stayed.
+  - With `ManageForeignRoutingPolicyRules=no` and `ManageForeignRoutes=no` in a `networkd.conf.d` file, the rules and
+    the routes stayed.
+  - The postinst of the systemd package runs `systemctl try-restart systemd-networkd.service` when the package is
+    configured, and when the libc package is upgraded.
+  - At boot, a unit that adds policy rules before systemd-networkd starts loses them (deduced from the restart test;
+    two trial agents reported it).
+- Rule: if systemd-networkd runs, select one option with the operator:
+  - Set `ManageForeignRoutingPolicyRules=no` and `ManageForeignRoutes=no` in `/etc/systemd/networkd.conf.d/`.
+  - Configure all interfaces with one tool, and disable systemd-networkd. Then move the interface that it managed.
+  - Put the rules and the routes into `.network` files.
+- Check: `ip rule`, `ip -6 rule` and `ip route show table all type blackhole`, before and after
+  `systemctl restart systemd-networkd` (on a lab host).
+- Evidence: `lab`, systemd 257.13-1~deb13u1 on Debian 13, 2026-12-18 (rules, routes, the drop-in).
+  `read`, networkd.conf(5) and the postinst of the same version. The loss at boot was not tested.
+
+## HOST-07: `tar -x` as root keeps the owner of the archive
+
+- Applies to: a deployment that copies files to the router as an archive.
+- Observation:
+  - As root, GNU tar gave the extracted directories and files the user and group of the archive. This included
+    directories that existed before, for example `/usr`. tar also gave such a directory the mode of the archive.
+  - With `--no-same-owner`, the files belonged to root, but an existing directory still got the mode of the archive.
+  - With `--no-overwrite-dir`, an existing directory kept its owner and its mode.
+  - A trial agent reported that keepalived then refused its notify script, because the path was writable by a normal
+    user (VRRP-07).
+- Rule: deploy each file with `install -o root -g root -m MODE`. If you extract an archive as root, use
+  `--no-same-owner --no-overwrite-dir`. The manifest gives the owner and the mode of each file.
+- Check: `find /etc /usr /var/lib -xdev -user <deploying user>` lists no file. `stat -c '%A %U' /etc /usr` shows the
+  values from before the deployment.
+- Evidence: `lab`, GNU tar 1.35 (tar 1.35+dfsg-3.1) on Debian 13, 2026-12-18.
+
 ## IF-01: ifupdown follows the file order; a VLAN MTU needs its parent first
 
 - Applies to: ifupdown 0.8.44, `/etc/network/interfaces` with `source /etc/network/interfaces.d/*`.
@@ -145,6 +184,19 @@
   tested. The retries and the boot delay: `lab`, wireguard-tools 1.0.20210914-3, systemd 257.13-1~deb13u1,
   2026-12-17.
 
+## WG-03: some `wg` commands print the private key and the preshared keys
+
+- Applies to: status checks and debugging of WireGuard interfaces.
+- Observation: these commands printed the private key of the interface: `wg show IF dump`, `wg show all dump`,
+  `wg showconf IF` and `wg show IF private-key`. The `dump` forms, `wg showconf IF` and `wg show IF preshared-keys`
+  printed the preshared key of a peer. `wg show`, `wg show IF` and the fields `public-key`, `peers`, `endpoints`,
+  `latest-handshakes`, `transfer` and `listen-port` printed neither. In a trial, an agent ran `wg show IF dump` and
+  sent the private key to the log of the agent.
+- Rule: for status, use `wg show IF` or a field that has no key. Do not run the commands above, also not as a
+  debugging step. To compare a key, compare its public key: `wg pubkey < FILE` and `wg show IF public-key`.
+- Check: search the logs of the agent for the key, after a run in the lab.
+- Evidence: `lab`, wireguard-tools 1.0.20210914-3 on Debian 13, 2026-12-18.
+
 ## IF-06: RouterOS sends GRE keepalives by default; Linux returns them only with `accept_local`
 
 - Applies to: RouterOS `/interface gre` (the export does not show the default `keepalive=10s,10`), a Linux GRE
@@ -183,3 +235,18 @@
 - Check: `ip -d link show <gre>`; capture the outer packets of a ping with and without DF.
 - Evidence: `lab`, RouterOS 7.25.3 and Debian 13 (kernel 6.12.122+deb13-amd64, iproute2 6.15.0-1), 2026-12-17.
   RouterOS `dont-fragment=yes` was not tested.
+
+## IF-08: `systemctl restart networking` does not change the loopback interface
+
+- Applies to: addresses and `up` lines in the `lo` stanza of `/etc/network/interfaces`, for example the router ID
+  addresses of RouterOS.
+- Observation:
+  - The stop command of `networking.service` is `ifdown -a --read-environment --exclude=lo`.
+  - After a new `up` line in the `lo` stanza, `systemctl restart networking` did not run it. `ifup lo` printed
+    "interface lo already configured", because `/run/network/ifstate` still had `lo`.
+  - `ifdown lo` printed "Failed to revert interface configuration: Link lo is loopback device." It removed `lo` from
+    the state, and the next `ifup lo` ran the new line.
+- Rule: after a change of the `lo` stanza, run `ifdown lo` and `ifup lo`. Make the `up` lines idempotent (for example
+  `ip addr replace`), so that a second run does not fail.
+- Check: `ip -br addr show lo` after the change and after a boot.
+- Evidence: `lab`, ifupdown 0.8.44+deb13u1 on Debian 13, 2026-12-18. A boot was not tested.

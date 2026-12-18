@@ -15,6 +15,8 @@ These rules apply in every stage.
 1. Export the configuration of a device before you change it. Keep secrets on the device or in a private store.
 2. Change a real device only when the operator asks for that change. A plan, a dry run or a lab is not such a request.
 3. Write secrets as placeholders (`@@NAME@@`). Never print a secret, an `export show-sensitive` file or a key.
+   Some status commands print keys, for example `wg show IF dump` and `wg showconf` (WG-03). Before you run a
+   status command on a host with secrets, make sure that its output has no secret.
 4. Give every claim its source: a command output, a document, a source file or a rule card. Say what was not checked.
 5. A round trip through the same code is not independent evidence. Compare RouterOS and Debian behaviour on real
    packets, or compare with a published value.
@@ -26,6 +28,8 @@ These rules apply in every stage.
    after a new connection works. For the firewall: `nft list ruleset > /root/before.nft`, then
    `systemd-run --unit=rollback --on-active=120 sh -c 'nft flush ruleset; nft -f /root/before.nft'`, then the
    change; `systemctl stop rollback.timer` confirms it.
+   The timer does not survive a reboot. Apply each change live under the rollback first. Enable it for the boot only
+   after the new connection works. Do not apply a change for the first time by a reboot.
 9. If you lose the connection to a router, stop. Do not try other hosts, other accounts or other ways in. Report the
    last change; the operator restores the router through a path that does not use the network
    ([process.md](references/process.md#1-inventory)).
@@ -57,7 +61,7 @@ level ([rule-cards.md](references/rule-cards.md)).
 
 | Area | File |
 |---|---|
-| Host and interfaces (sysctl, ifupdown, tunnels) | [host-interfaces.md](references/rules/host-interfaces.md) |
+| Host and interfaces (sysctl, ifupdown, systemd-networkd, deployment, tunnels, WireGuard) | [host-interfaces.md](references/rules/host-interfaces.md) |
 | VRRP with keepalived and RouterOS | [vrrp.md](references/rules/vrrp.md) |
 | IPv6 router advertisements and failover | [ipv6-ra.md](references/rules/ipv6-ra.md) |
 | PPPoE and DHCPv6 prefix delegation | [pppoe-pd.md](references/rules/pppoe-pd.md) |

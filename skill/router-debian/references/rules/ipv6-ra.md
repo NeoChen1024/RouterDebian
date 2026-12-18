@@ -67,3 +67,16 @@ each router sends its own RAs, and the router lifetime tells the clients which r
   client VLANs. A crash of the router still gives an IPv6 gap up to that lifetime.
 - Check: `ip -6 route show default` on such a host during a failover test.
 - Evidence: the outage `prod` 2026-10-18 (RouterOS router, host with FRR); the kernel reason `recalled`.
+
+## RA-05: FRR refuses an RA router lifetime that is shorter than the RA interval
+
+- Applies to: `ipv6 nd ra-lifetime` in FRR zebra, for example from a notify script (RA-01).
+- Observation:
+  - With the default RA interval, `ipv6 nd ra-lifetime 180` failed in `vtysh` with the YANG error
+    `Must condition ". = 0 or . * 1000 >= ../max-rtr-adv-interval" not satisfied`. The lifetime did not change.
+  - After `ipv6 nd ra-interval 10` on the same interface, the same command worked.
+  - In `frr.conf`, the order of the two lines in the interface block did not matter at the start of FRR.
+- Rule: set `ipv6 nd ra-interval` in `frr.conf` on each interface where a script sets the lifetime. The lifetime is 0
+  or not shorter than the interval. Check the exit status of `vtysh` in the script (FRR-05).
+- Check: `vtysh -c 'show interface IF'` shows "ND router advertisements live for N seconds".
+- Evidence: `lab`, FRR 10.3-3+deb13u1 with libyang3 3.12.2-1 on Debian 13, 2026-12-18.

@@ -21,6 +21,7 @@ Do this on a Debian host that becomes a router.
 - Services that bind every new address, for example overlay network agents.
 - Firewall tables from the host era. Disable them or merge them into the router firewall.
 - Static routes, DNS settings and DHCP clients from the host era.
+- Network managers that run next to the router tools, for example systemd-networkd of a cloud image (HOST-06).
 
 ## Before the cutover
 
@@ -38,12 +39,13 @@ Take the same snapshot before and after, and compare them.
 | Item | Command |
 |---|---|
 | Interfaces, MTU, link-local addresses | `ip -d link`, `ip addr` (IF-01, IF-02, IF-03) |
-| Routes and policy rules | `ip route`, `ip -6 route`, `ip rule`, `ip -6 rule` |
+| Routes and policy rules | `ip route`, `ip -6 route`, `ip rule`, `ip -6 rule` (HOST-06) |
 | Failed route installs | `vtysh -c 'show ip route' -c 'show ipv6 route'`, look for `>r` (FRR-02) |
 | nftables tables and run-time sets | `nft list tables`, `nft list set ...` (PD-04) |
 | Firewall in the packet path | `nft list chains`: each translated built-in chain has a `hook`; a test packet hits a drop rule (FW-06) |
 | Forwarding and per-interface sysctls | `sysctl -a`, filtered for `forwarding`, `accept_ra`, `autoconf`, `rp_filter` |
 | Unit states | `systemctl --failed`, and each router unit |
+| Owner and mode of deployed files | the manifest against `stat`; `find /etc /usr /var/lib -xdev -user <deploying user>` (HOST-07) |
 | VRRP state on both sides | `journalctl -u keepalived`, RouterOS `/interface vrrp print` |
 | Routing protocol neighbours | `vtysh -c 'show ip ospf neighbor' -c 'show ipv6 ospf6 neighbor' -c 'show bgp summary'` |
 | WAN and prefixes | `ip addr show` on the PPPoE interfaces, the dhcpcd lease |
