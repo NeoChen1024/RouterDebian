@@ -58,7 +58,7 @@ Follow [process.md](references/process.md). In short:
 
 | Stage | Output | Device changes |
 |---|---|---|
-| Inventory | Goals and constraints; a table: function, RouterOS objects, intent, reason, proposed Debian component; open questions, cutover design | None |
+| Inventory | Goals and constraints; a table: function, RouterOS objects, intent, reason, proposed Debian component; questions ([template](templates/questions.md)), cutover design | None |
 | Translation | Native Debian files and a deploy manifest, in a repository | None |
 | Lab | Interoperability results (VRRP, routing protocols) on isolated VLANs or namespaces | Lab only |
 | Shadow | Debian runs next to RouterOS with its own WAN session and no gateway role (parallel design) | Debian host |

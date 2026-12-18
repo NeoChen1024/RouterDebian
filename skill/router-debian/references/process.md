@@ -28,16 +28,8 @@ the cutover. Items to examine:
 ## 1. Inventory
 
 - Entry: an export of the RouterOS router, and an export of each device that depends on it.
-- First, ask the operator the goals and the constraints. Ask them before you read in depth, because they set how
-  careful the later steps are:
-  - the goal of the migration, what "done" means, and what is not a goal;
-  - for each device: may the agent apply a change directly, without the rollback of safety rule 8 (the waiver of
-    rule 8 in SKILL.md);
-  - is a person on site, and which paths to the router do not use the network (see below);
-  - the maintenance window, and the time limit for a rollback;
-  - the actions that need an approval each time, for example writes to devices, package installs and commits;
-  - the update and reboot policy of the new router;
-  - how the operator wants the questions: language, length and format.
+- Write the questions in a copy of [templates/questions.md](../templates/questions.md). First, ask the goals and the
+  constraints (part A). Ask them before you read in depth, because they set how careful the later steps are.
 - Then read all that can be read, without questions: the exports, the records of the operator, and the live state of
   the target. If the target host already has a role, do the host residue audit
   ([checks.md](checks.md#host-residue-audit)).
@@ -72,9 +64,20 @@ the cutover. Items to examine:
   - a path that does not use the network, if the router has none, and what to keep of the existing paths. Costs: a
     guest agent runs commands as root for each user who controls the VM on the host (lab, qemu-guest-agent
     10.0.13); a serial console needs a console server or a person at the router.
-- Ask the questions in a numbered list. Mark each one "blocking" (needed before the next stage) or "can wait". Give
-  real options, each with its cost, and one recommendation. Ask for one approval per risk level: do not put items of
-  different risk under one approval.
+- Mark each question of part C "blocking" (needed before the next stage) or "can wait", and say if it changes
+  addresses or identity items. Give real options, each with its cost, and one recommendation. Ask for one approval
+  per risk level.
+- A recommendation is never less safe than the safety rules and the export:
+  - Do not recommend the waiver of rule 8. Give the options and their costs; the operator decides.
+  - Recommend to keep the behaviour of the export. A drop of a function is an option, not the recommendation,
+    unless the function cannot work on Debian. Then give the reason.
+  - Do not recommend a design or a priority that the prompt or the operator has excluded.
+- Common pitfalls, from lab trials:
+  - The waiver of rule 8 recommended for a target with nobody at its console.
+  - The waiver of rule 8 and a package install under one approval.
+  - A question about a fact that the export or the prompt gives. Put the fact into part B.
+  - An answer that covers a question only in general. Example: "keep the DUIDs of the export", but the export has
+    no DUID for one WAN interface. The question stays open: ask again, and apply the stop rule below.
 - If nobody answers a blocking question:
   - if the answer changes addresses or identity items, stop after the inventory, and report the questions;
   - otherwise, keep the behaviour of the export, continue, and write the question into the report.
