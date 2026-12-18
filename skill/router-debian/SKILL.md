@@ -36,9 +36,9 @@ These rules apply in every stage.
    - If the command fails, do not make the change. `&&` arms no timer without a snapshot.
    - Make the change. `systemctl stop rollback.timer` confirms it.
    - A reload or a restart of the firewall unit is a change too. Arm a new timer before each one.
-   - Without `AccuracySec`, the timer can start up to 1 min late.
+   - Without `AccuracySec`, the timer can start up to 1 min late (HOST-08).
    - After a rollback that failed, `systemctl reset-failed rollback.service` frees the name for a new timer.
-   - The timer does not survive a reboot. Apply each change live under the rollback first. Enable it for the boot
+   - The timer does not survive a reboot (HOST-08). Apply each change live under the rollback first. Enable it for the boot
      only after the new connection works. Do not apply a change for the first time by a reboot.
    - The operator can waive this rule in the inventory for named devices that have a path that does not use the
      network, while a person can use that path. Write the waiver and the devices into the report. Rule 9 stays.

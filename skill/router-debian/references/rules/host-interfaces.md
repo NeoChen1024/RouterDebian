@@ -95,6 +95,23 @@
   values from before the deployment.
 - Evidence: `lab`, GNU tar 1.35 (tar 1.35+dfsg-3.1) on Debian 13, 2026-12-18.
 
+## HOST-08: the rollback timer of `systemd-run` starts late, and a failed run blocks its name
+
+- Applies to: the rollback timer of safety rule 8.
+- Observation:
+  - A timer from `systemd-run --on-active=8` started its service after 12 s. With
+    `--timer-property=AccuracySec=1s`, it started after 8 s. systemd.timer(5) gives 1 min as the default accuracy.
+  - After the service of the timer failed, `systemd-run --unit=rollback` refused a new timer with "Unit
+    rollback.service was already loaded or has a fragment file". After `systemctl reset-failed rollback.service`,
+    a new timer started.
+  - The transient units are in `/run/systemd/transient` (tmpfs). A reboot removes them.
+  - In three lab trials, `sudo nft list ruleset > /root/before.nft` failed with "Permission denied", because the
+    shell of the user opens the file. The trial agents armed the timer without a snapshot.
+- Rule: use the command of safety rule 8: one root shell, with `&&` between the snapshot and `systemd-run`.
+- Check: `systemctl show -p AccuracyUSec rollback.timer` shows `1s`; `systemctl list-timers rollback.timer` shows the
+  time.
+- Evidence: `lab`, systemd 257.13-1~deb13u1 on Debian 13, 2026-12-18. `read`, systemd.timer(5) of the same version.
+
 ## IF-01: ifupdown follows the file order; a VLAN MTU needs its parent first
 
 - Applies to: ifupdown 0.8.44, `/etc/network/interfaces` with `source /etc/network/interfaces.d/*`.
