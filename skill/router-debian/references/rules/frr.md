@@ -70,23 +70,24 @@ Some cards in this file come from FRR on hosts next to the router, not on the ro
 - Applies to: scripts that change the FRR configuration through `vtysh`, for example keepalived notify scripts for
   more than one VRRP instance.
 - Observation:
-  - 8 `vtysh -c 'conf t' ...` commands started at the same time. 2 printed "% command failed, could not lock
-    candidate DS" and exited 1; their change was not made.
-  - The same 8 commands through `flock` on one lock file all exited 0.
+  - 8 `vtysh -c 'conf t' ...` commands started at the same time. Some printed "could not lock candidate DS" and
+    exited 1; their change was not made. 2 of 8 failed with FRR 10.3, and 5 of 8 with FRR 10.7.1.
+  - The same 8 commands through `flock` on one lock file all exited 0, with both versions.
   - In one test, a `vtysh` command did not end within 3 min and kept the lock. This was not seen again.
 - Rule: serialize the `vtysh` configuration commands of all scripts with one lock, for example
   `flock -w 20 /run/<name>/vtysh.lock timeout 15 vtysh ...`. Check the exit status, and try again or log the error.
 - Check: `show running-config` after a failover of all instances at once; `journalctl -u frr | grep -i lock`.
-- Evidence: `lab`, FRR 10.3-3+deb13u1 on Debian 13, 2026-12-18.
+- Evidence: `lab`, FRR 10.3-3+deb13u1 on Debian 13 (VM), and FRR 10.7.1-0~deb13u1 from deb.frrouting.org on Debian 13
+  (container), 2026-12-18.
 
-## FRR-06: RouterOS OSPF `in-filter-chain` has no ospfd command in FRR 10.3
+## FRR-06: RouterOS OSPF `in-filter-chain` has no ospfd command in FRR
 
 - Applies to: RouterOS `/routing ospf instance` with `in-filter-chain`, and its rules in `/routing filter rule`.
 - Observation:
   - The RouterOS 7.26 manual says that routing filters accept, reject and change the routes that a protocol receives.
     A route that reaches the end of a chain is rejected. The manual does not say if a rejected OSPF route is still
     flooded to the neighbours.
-  - FRR 10.3 ospfd and ospf6d refused `distribute-list NAME in` and `table-map NAME`. ospfd accepts
+  - FRR 10.3 and 10.7.1: ospfd and ospf6d refused `distribute-list NAME in` and `table-map NAME`. ospfd accepts
     `distribute-list NAME out` only for redistribution.
   - The FRR 10.3 manual says that `area A.B.C.D filter-list prefix NAME in` filters Type-3 summary LSAs, and that it
     makes sense in an ABR only. It is not a filter of the routes that the router installs.
@@ -101,7 +102,7 @@ Some cards in this file come from FRR on hosts next to the router, not on the ro
 - Check: `show ip route ospf` and `ip route show proto ospf`: a rejected prefix is not in the kernel.
 - Evidence: `read`, RouterOS manual 7.26 (Route Selection and Filtering), 2026-12-18; the export was from 7.25.3.
   `read`, FRR 10.3-3+deb13u1 source (`doc/user/ospfd.rst`, `doc/user/zebra.rst`, `ospfd/ospf_vty.c`). `lab`, FRR
-  10.3-3+deb13u1 on Debian 13, 2026-12-18 (`vtysh --dryrun`, the static route filter). The filter with OSPF routes from
-  a neighbour, and RouterOS with a neighbour, were not tested.
+  10.3-3+deb13u1 and FRR 10.7.1-0~deb13u1 on Debian 13, 2026-12-18 (`vtysh --dryrun`, the static route filter). The
+  filter with OSPF routes from a neighbour, and RouterOS with a neighbour, were not tested.
 
 For the RA lifetime that a notify script sets through `vtysh`, see RA-01.

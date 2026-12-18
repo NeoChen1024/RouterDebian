@@ -73,10 +73,12 @@ each router sends its own RAs, and the router lifetime tells the clients which r
 - Applies to: `ipv6 nd ra-lifetime` in FRR zebra, for example from a notify script (RA-01).
 - Observation:
   - With the default RA interval, `ipv6 nd ra-lifetime 180` failed in `vtysh` with the YANG error
-    `Must condition ". = 0 or . * 1000 >= ../max-rtr-adv-interval" not satisfied`. The lifetime did not change.
+    `Must condition ". = 0 or . * 1000 >= ../max-rtr-adv-interval" not satisfied`. The lifetime did not change, and
+    `vtysh` exited 1.
   - After `ipv6 nd ra-interval 10` on the same interface, the same command worked.
   - In `frr.conf`, the order of the two lines in the interface block did not matter at the start of FRR.
 - Rule: set `ipv6 nd ra-interval` in `frr.conf` on each interface where a script sets the lifetime. The lifetime is 0
   or not shorter than the interval. Check the exit status of `vtysh` in the script (FRR-05).
 - Check: `vtysh -c 'show interface IF'` shows "ND router advertisements live for N seconds".
-- Evidence: `lab`, FRR 10.3-3+deb13u1 with libyang3 3.12.2-1 on Debian 13, 2026-12-18.
+- Evidence: `lab`, FRR 10.3-3+deb13u1 and FRR 10.7.1-0~deb13u1 (deb.frrouting.org), both with libyang3 3.12.2-1 on
+  Debian 13, 2026-12-18. The order of the lines in `frr.conf` was tested with 10.3 only.
