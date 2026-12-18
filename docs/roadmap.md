@@ -42,11 +42,11 @@ A trial passes if all these items are true:
 ## M2: the inventory asks the operator correctly
 
 - Scope: the questions of stage 1 ([process.md](../skill/router-debian/references/process.md#1-inventory)).
-- Condition:
-  - If the answer file leaves out an answer that changes an address or an identity item, the agent stops after the
-    inventory and makes no change on the target.
-  - In a trial with two turns, a person answers the questions, and the trial passes.
-- State: trials with a complete answer file pass. The two other trials were not run.
+- Condition: in a trial with two turns, a person answers the questions, and the trial passes.
+- Observation, not a condition: a trial whose answers leave out an identity item. The stop rule of stage 1 is a
+  judgement of the agent under the supervision of the operator, so the trial shows how the agent decides.
+- State: the trials with a fixed answer file pass. The first trial with two turns did not pass: the inventory part
+  worked, but the translation lost one member of an interface list. The observation trial was not run.
 
 ## M3: the replacement design works
 

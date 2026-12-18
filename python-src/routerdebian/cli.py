@@ -6,6 +6,7 @@ import sys
 import click
 from routerdebian.cases import generate
 from routerdebian.comments import compare
+from routerdebian.iflists import compare as compare_lists
 from routerdebian.ifnames import check, read_map
 from routerdebian.rsc import ExportParseError, parse_export
 
@@ -101,3 +102,34 @@ def ifnames_command(interface_map, nft_files, known: tuple[str, ...]) -> None:
         err=True,
     )
     sys.exit(1 if result["routeros_names"] or result["unknown"] else 0)
+
+
+@cli.command("iflists")
+@click.argument("export", type=click.File("rb"))
+@click.argument("interface_map", type=click.File("r"))
+@click.argument("nft_files", nargs=-1, required=True, type=click.File("r"))
+def iflists_command(export, interface_map, nft_files) -> None:
+    """Check that each interface list of EXPORT has the same members in NFT_FILES.
+
+    It compares the list with the ifname sets of the same name, and with the iifname or oifname match of each nftables
+    rule that has the comment of a RouterOS rule with the list. INTERFACE_MAP is the map of `routerdebian ifnames`.
+    Writes JSON to stdout. Exits 1 if a set or a rule differs.
+    """
+    try:
+        parsed = parse_export(export.read().decode("utf-8", "surrogateescape"))
+    except ExportParseError as e:
+        click.echo(f"{export.name}: {e}", err=True)
+        sys.exit(1)
+    result = compare_lists(parsed, read_map(interface_map.read()), [f.read() for f in nft_files])
+    for d in result["rules_differ"]:
+        d["nft_file"] = nft_files[d["nft_file"]].name
+    json.dump(result, sys.stdout, indent=1, ensure_ascii=False)
+    sys.stdout.write("\n")
+    click.echo(
+        f"{result['lists']} interface lists: {result['sets_same']} sets the same, {len(result['differ'])} sets differ, "
+        f"{len(result["no_set"])} lists without a set, "
+        f"{len(result['unresolved'])} lists with a built-in list; rules: {result['rules_same']} the same, "
+        f"{len(result['rules_differ'])} differ, {len(result['rules_unchecked'])} lists of a rule without an nftables match",
+        err=True,
+    )
+    sys.exit(1 if result["differ"] or result["rules_differ"] else 0)

@@ -63,27 +63,39 @@ def ifname_sets(text: str) -> set[str]:
     return found
 
 
-def nft_ifnames(text: str, sets: set[str] | None = None) -> list[tuple[str, int]]:
-    """The interface names in an nftables file, with their line numbers: the names of iifname, oifname, iif, oif and
-    flowtable devices, the elements of the sets and maps whose type has ifname, and the elements that ``add
-    element`` puts into such a set. ``sets`` gives more set names of that kind, for example from another file. A
-    variable gives the names of its ``define``, with the line of the define."""
+_TABLE = re.compile(r"\btable\s+(?:(ip|ip6|inet|arp|bridge|netdev)\s+)?(\S+)\s*\{")
+
+
+def _collect(text: str, sets: set[str] | None) -> tuple[list[tuple[str, int]], dict[str, set[str]]]:
+    """The interface names with their lines, and the elements of each ifname set, keyed "FAMILY TABLE SET"."""
     text = _clean(text)
     sets = ifname_sets(text) | (sets or set())
 
     def line_of(pos: int) -> int:
         return text.count("\n", 0, pos) + 1
 
+    tables = []
+    for m in _TABLE.finditer(text):
+        tables.append((m.end(), _block_end(text, m.end()), f"{m.group(1) or 'ip'} {m.group(2)}"))
+
+    def table_at(pos: int) -> str:
+        inside = [t for t in tables if t[0] <= pos < t[1]]
+        return inside[-1][2] if inside else "?"
+
     defines: dict[str, list[tuple[str, int]]] = {}
     for m in _DEFINE.finditer(text):
         defines[m.group(1)] = [(q.group(1), line_of(m.start(2) + q.start())) for q in _QUOTED.finditer(m.group(2))]
 
-    found = []
+    found: list[tuple[str, int]] = []
+    per_set: dict[str, set[str]] = {}
 
-    def add_list(inner: str, offset: int) -> None:
-        found.extend((q.group(1), line_of(offset + q.start())) for q in _QUOTED.finditer(inner))
+    def add_list(inner: str, offset: int, key: str | None = None) -> None:
+        names = [(q.group(1), line_of(offset + q.start())) for q in _QUOTED.finditer(inner)]
         for v in _VARIABLE.finditer(inner):
-            found.extend(defines.get(v.group(1), [("$" + v.group(1), line_of(offset + v.start()))]))
+            names.extend(defines.get(v.group(1), [("$" + v.group(1), line_of(offset + v.start()))]))
+        found.extend(names)
+        if key is not None:
+            per_set.setdefault(key, set()).update(n for n, _ in names)
 
     for pattern in (_MATCH, _DEVICES):
         for m in pattern.finditer(text):
@@ -96,16 +108,34 @@ def nft_ifnames(text: str, sets: set[str] | None = None) -> list[tuple[str, int]
     for m in _SET.finditer(text):
         if m.group(1) not in sets:
             continue
+        key = f"{table_at(m.start())} {m.group(1)}"
+        per_set.setdefault(key, set())
         body_start = m.end()
         body = text[body_start : _block_end(text, body_start)]
         elements = _ELEMENTS.search(body)
         if elements:
             start = elements.end()
-            add_list(body[start : _block_end(body, start) - 1], body_start + start)
+            add_list(body[start : _block_end(body, start) - 1], body_start + start, key)
     for m in _ADD_ELEMENT.finditer(text):
-        if m.group(1).split()[-1] in sets:
-            add_list(m.group(2), m.start(2))
-    return sorted(set(found), key=lambda x: (x[1], x[0]))
+        words = m.group(1).split()
+        if words and words[-1] in sets:
+            family = words[0] if len(words) == 3 else "ip"
+            key = f"{family} {words[-2]} {words[-1]}" if len(words) >= 2 else f"? {words[-1]}"
+            add_list(m.group(2), m.start(2), key)
+    return found, per_set
+
+
+def nft_ifnames(text: str, sets: set[str] | None = None) -> list[tuple[str, int]]:
+    """The interface names in an nftables file, with their line numbers: the names of iifname, oifname, iif, oif and
+    flowtable devices, the elements of the sets and maps whose type has ifname, and the elements that ``add
+    element`` puts into such a set. ``sets`` gives more set names of that kind, for example from another file. A
+    variable gives the names of its ``define``, with the line of the define."""
+    return sorted(set(_collect(text, sets)[0]), key=lambda x: (x[1], x[0]))
+
+
+def set_elements(text: str, sets: set[str] | None = None) -> dict[str, set[str]]:
+    """The elements of each set or map whose type has ifname, keyed "FAMILY TABLE SET"."""
+    return _collect(text, sets)[1]
 
 
 def check(names: dict[str, str], nft_texts: list[tuple[str, str]], known: list[str]) -> dict:

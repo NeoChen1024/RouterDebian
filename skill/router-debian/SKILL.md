@@ -51,6 +51,8 @@ boot-check /usr/local/sbin/`.
 - `routerdebian comments` (repository tool): lists the filter rule comments that the nftables files do not have.
 - `routerdebian ifnames` (repository tool): lists the interface names of the nftables files that are not a Debian
   name of the interface map, for example a RouterOS name that kept its place in a rule.
+- `routerdebian iflists` (repository tool): lists the interface list members that the nftables sets and rules lost or
+  added.
 
 ## Stages
 
@@ -114,6 +116,9 @@ so they find errors that a review by the same agent can miss: a lost list elemen
 - Keep an interface map: one line for each RouterOS interface, with the RouterOS name, a space and the Debian name.
   nft loads a rule with a wrong interface name without an error, and the rule matches no packet. Run `routerdebian
   ifnames MAP FILE.nft...` on all nftables files; it must list no name. Give a Debian-only interface with `--known`.
+- An interface list can get members from lines far apart in the export, and from other lists. Run `routerdebian
+  iflists EXPORT MAP FILE.nft...`: it compares each list with the sets of the same name and with the rules that have
+  the comment of a rule with the list. It must list no difference.
 - The rules with the status "covered" are checked in the lab. Review the other rules by hand: "partly covered", "not
   covered", "disabled" and "unreachable". List them, with the result of the review, in the translation output.
 - The tools do not make cases for the NAT, mangle and raw menus. Review those rules by hand, and test each port
