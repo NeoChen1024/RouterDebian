@@ -12,6 +12,7 @@
 - A lab address range is a parameter, because another site can use the same range on its LAN. The operator sets it
   to a range that the local network does not use.
 - Product names, versions and ISP names are allowed when they are part of the evidence.
+- Exception: `LICENSE` names the copyright holder.
 - Do not copy third-party code or long quotes. Refer to it by URL and version or commit.
 
 ## Sources of truth

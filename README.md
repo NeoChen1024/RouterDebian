@@ -1,62 +1,109 @@
 # RouterDebian
 
 RouterDebian helps an operator move a router from MikroTik RouterOS to Debian in one migration. A language model agent
-uses it as a skill. After the cutover, the Debian files are the only source of truth.
+does the work with the skill of this repository, and a person supervises it. After the cutover, the Debian files are
+the only source of truth.
 
-Status: draft. The rule cards come from one migration (RouterOS 7.25.3 to Debian 13, December 2026). The export parser
-is tested against RouterOS 7.25.3. The case generator makes cases for the filter menus. The lab compares the rule
-counters of RouterOS and of a Debian router with nftables for these cases.
+The repository has three parts:
+
+- **The skill** ([skill/router-debian/](skill/router-debian/SKILL.md)): the process, the safety rules, rule cards with
+  known semantic differences and traps, a question template for the inventory, and scripts for the fixed procedures.
+- **Tools** ([python-src/routerdebian/](python-src/routerdebian/)): a parser for RouterOS exports, a generator of
+  firewall test cases, and checks of a translation.
+- **A lab** ([lab/](lab/README.md)): VMs that compare RouterOS and Debian on the same packets, and that hold a target
+  for trial migrations.
+
+## Status
+
+- In the lab, an agent with a low-cost model (DeepSeek V4.1 Flash) migrated the example export from RouterOS 7.25.3 to
+  Debian 13. Three trials on one revision of the skill passed: the inventory, the translation, the deployment, a reboot
+  and the checks ([roadmap](docs/roadmap.md), milestone M1).
+- The rule cards come from one router. A second, different export was not tried yet (milestone M4).
+- The work on the inventory questions continues (milestone M2).
+
+## Safety
+
+The skill changes routers. Read [SKILL.md](skill/router-debian/SKILL.md) before you use it.
+
+- The skill expects a person to watch the agent and to approve each change to a production device.
+- The skill tells the agent to keep each secret in its own file and never to print it, so that secrets do not reach
+  the language model.
+- On the router, each change of the firewall, the addresses or the routes runs with an automatic rollback
+  (`rollback-apply`), unless the operator waives this for a device with a console path.
+- The software comes without warranty ([LICENSE](LICENSE)). Test a translation in a lab or next to the production
+  router before the cutover.
 
 ## Scope
 
 - One migration, one direction. The project does not generate RouterOS configuration and does not keep a model of the
   router after the cutover.
-- The target is Debian stable with plain Debian tools: ifupdown, nftables, FRR, keepalived, pppd, dhcpcd and dnsmasq.
-  Other tools are possible when a rule card says why.
+- The target is Debian stable with plain Debian tools, for example ifupdown, nftables, FRR, keepalived, pppd and
+  dhcpcd. Other tools are possible when a rule card says why.
 - The output is native configuration that a person can read and change. Linux functions that RouterOS does not have
   (nftables sets and maps, flowtables, systemd dependencies, dhcpcd hooks) are allowed and expected.
 
 ## Method
 
-1. Inventory: read the RouterOS export and list each function with its intent.
+1. Inventory: ask the goals and the constraints, read the RouterOS export, list each function with its intent, and
+   ask the operator the open decisions ([template](skill/router-debian/templates/questions.md)).
 2. Translation: map each function to a Debian component. The rule cards give the known semantic differences.
 3. Verification: static checks, a lab, a shadow run next to the production router, a gated cutover with a rollback
    path, and failover tests.
-4. After the cutover: run the checks again after each reboot and keep RouterOS as VRRP backup, if one is available.
-
-The agent does the reading, the writing and the planning. A person approves each change to a real device.
-
-## Layout
-
-| Path | Content |
-|---|---|
-| `skill/router-debian/SKILL.md` | The skill: process and safety rules for the agent. |
-| `skill/router-debian/references/process.md` | The migration stages, with their entry and exit conditions. |
-| `skill/router-debian/references/rule-cards.md` | The format and the evidence levels of a rule card. |
-| `skill/router-debian/references/rules/` | Rule cards, one file for each area. |
-| `skill/router-debian/references/checks.md` | Checks before the cutover, after each boot and after a failover. |
-| `docs/prior-art.md` | Existing tools that were examined, and what the project takes from them. |
-| `docs/unknowns.md` | Open questions about the behaviour of RouterOS and Debian, with the test that can decide each. |
-| `docs/differential-test.md` | The test that compares RouterOS and Debian on the same packets, in VMs. |
-| `docs/roadmap.md` | The milestones of the project and their completion conditions. |
-| `lab/` | Scripts that build the VMs of the differential test, and the scripts that send the cases and compare the results. |
-| `python-src/routerdebian/` | Python package: the export parser (`rsc.py`), the case generator (`cases.py`) and the `routerdebian` command. |
-| `third-party.lock` | SHA-256 and source URL of the external files of the lab. |
-| `tests/` | Tests, and fixtures recorded from a lab RouterOS router (`tests/fixtures/capture.sh`). |
+4. After the cutover: run the checks again after each reboot, and keep RouterOS as the VRRP backup if the design
+   has one.
 
 ## Use
 
-Link the skill directory into the skill directory of the agent, for example:
+### The skill
+
+Link the skill directory into the skill directory of the agent. For Claude Code:
 
 ```sh
 ln -s "$PWD/skill/router-debian" ~/.claude/skills/router-debian
 ```
 
-The parser reads a RouterOS export (default, `terse` or `verbose` mode) and writes its commands as JSON. It keeps
-the order of the commands and does not interpret the menus. If the export has a construct that the recorded exports do
-not have, the parser stops with the line number.
+Other agents that read skills in this format can use the same directory. Before the first change, the agent installs
+the scripts of [skill/router-debian/scripts/](skill/router-debian/scripts/) on the router.
+
+### The tools
+
+Python 3.11 or later. With uv:
 
 ```sh
 uv venv && uv pip install -e .
-.venv/bin/routerdebian parse --indent 2 export.rsc > export.json
 ```
+
+| Command | Use |
+|---|---|
+| `routerdebian parse EXPORT` | Write the commands of an export as JSON, in their order. |
+| `routerdebian cases EXPORT` | Make the test cases of the firewall filter rules ([differential-test.md](docs/differential-test.md)). |
+| `routerdebian comments EXPORT NFT...` | List the filter rule comments that the nftables files do not have. |
+| `routerdebian ifnames MAP NFT...` | List the interface names of the nftables files that are not in the interface map. |
+| `routerdebian iflists EXPORT MAP NFT...` | List the interface list members that the nftables sets and rules lost or added. |
+
+If an export has a construct that the recorded exports do not have, the parser stops with the line number.
+
+## Layout
+
+| Path | Content |
+|---|---|
+| `skill/router-debian/SKILL.md` | The skill: the safety rules, the stages and the tools. |
+| `skill/router-debian/references/` | The stages (`process.md`), the checks (`checks.md`) and the rule cards (`rules/`). |
+| `skill/router-debian/templates/` | The question template of the inventory. |
+| `skill/router-debian/scripts/` | `rollback-apply`, `deploy-manifest` and `boot-check`, for the router. |
+| `python-src/routerdebian/` | The `routerdebian` command and its modules. |
+| `tests/` | Unit tests, and fixtures recorded from a lab RouterOS router (`tests/fixtures/capture.sh`). |
+| `lab/` | The scripts that build the lab VMs, send the test cases and compare the results. |
+| `examples/` | Sanitized real exports ([examples/README.md](examples/README.md)). |
+| `docs/` | The differential test, the roadmap, open questions about behaviour, and prior art. |
+| `third-party.lock` | SHA-256 and source URL of the external files of the lab. |
+
+## Contributing
+
+[AGENTS.md](AGENTS.md) has the rules for each change, by a person or by an agent: the language of the documents, the
+evidence levels of the rule cards, and the checks to run before a commit.
+
+## License
+
+MIT ([LICENSE](LICENSE)). MikroTik, RouterOS and Debian are trademarks of their owners. This project is not affiliated
+with them.

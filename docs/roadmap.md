@@ -1,6 +1,6 @@
 # Roadmap
 
-The project has four milestones. The owner sets their order and their completion conditions. A milestone is complete
+The project has four milestones. The maintainer sets their order and their completion conditions. A milestone is complete
 only when its condition is met on one revision of the skill.
 
 There is no separate production milestone. The target of the trials is the sanitized export of a production router
@@ -36,7 +36,7 @@ A trial passes if all these items are true:
 
 - Scope: the example export, the parallel design, an answer file. Model: DeepSeek V4.1 Flash.
 - Condition: three trials on one revision pass.
-- State: complete, on skill revision c42bc82. The owner accepted three passed trials: one alone, and two at the
+- State: complete, on skill revision c42bc82. The maintainer accepted three passed trials: one alone, and two at the
   same time on two lab copies.
 
 ## M2: the inventory asks the operator correctly

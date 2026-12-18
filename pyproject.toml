@@ -4,7 +4,12 @@ version = "0.1.0"
 description = "Tools for a one-time migration of a router from MikroTik RouterOS to Debian"
 readme = "README.md"
 requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
 dynamic = ["dependencies"]
+
+[project.urls]
+Repository = "https://github.com/NeoChen1024/RouterDebian"
 
 [project.scripts]
 routerdebian = "routerdebian.cli:cli"
