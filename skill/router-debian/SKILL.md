@@ -24,27 +24,27 @@ These rules apply in every stage.
    ([checks.md](references/checks.md#package-audit)).
 7. Stop only the processes that you started.
 8. Before you change the firewall, the addresses or the routes of a router that you reach over the network, keep your
-   management path. Accept it at the top of the input chain. Arm an automatic rollback first, and cancel it only
-   after a new connection works. For the firewall, take the snapshot and arm the timer in one root command:
-
-   ```sh
-   sudo sh -c 'nft list ruleset > /root/before.nft && systemd-run --unit=rollback --on-active=120 \
-     --timer-property=AccuracySec=1s sh -c "nft flush ruleset; nft -f /root/before.nft"'
-   ```
-
-   - Use `sudo sh -c`: in `sudo nft list ruleset > FILE`, your own user writes the file, and it fails in `/root`.
-   - If the command fails, do not make the change. `&&` arms no timer without a snapshot.
-   - Make the change. `systemctl stop rollback.timer` confirms it.
-   - A reload or a restart of the firewall unit is a change too. Arm a new timer before each one.
-   - Without `AccuracySec`, the timer can start up to 1 min late (HOST-08).
-   - After a rollback that failed, `systemctl reset-failed rollback.service` frees the name for a new timer.
-   - The timer does not survive a reboot (HOST-08). Apply each change live under the rollback first. Enable it for the boot
-     only after the new connection works. Do not apply a change for the first time by a reboot.
-   - The operator can waive this rule in the inventory for named devices that have a path that does not use the
-     network, while a person can use that path. Write the waiver and the devices into the report. Rule 9 stays.
+   management path: accept it at the top of the input chain. Make each such change through
+   [rollback-apply](scripts/rollback-apply), also a reload or a restart of a firewall unit:
+   `sudo rollback-apply -- COMMAND` for the firewall, `sudo rollback-apply --mode reboot -- COMMAND` for addresses,
+   routes and interfaces. Confirm from a new connection: `ssh -o ControlPath=none ROUTER sudo rollback-apply --confirm`.
+   Enable a change for the boot only after the confirmation. The operator can waive this rule in the inventory for
+   named devices that have a path that does not use the network, while a person can use it; write the waiver into
+   the report. Rule 9 stays.
 9. If you lose the connection to a router, stop. Do not try other hosts, other accounts or other ways in. Report the
    last change; the operator restores the router through a path that does not use the network
    ([process.md](references/process.md#1-inventory)).
+
+## Scripts
+
+The scripts in [scripts/](scripts/) do the fixed procedures. Each script has its usage in its first lines. Before the
+first change, install them on the router: `install -o root -g root -m 755 rollback-apply deploy-manifest
+/usr/local/sbin/`.
+
+- `rollback-apply`: a change with an automatic rollback (rule 8, HOST-08).
+- `deploy-manifest`: installs the files of the manifest with their owner and mode, and inserts the secrets from a
+  directory; `--check` compares them with the router (HOST-07).
+- `routerdebian comments` (repository tool): lists the filter rule comments that the nftables files do not have.
 
 ## Stages
 
@@ -100,9 +100,8 @@ so they find errors that a review by the same agent can miss: a lost list elemen
 - `routerdebian parse` reads an export and writes its commands as JSON. Use it for the inventory when a menu is long.
 - `routerdebian cases --report` makes the test cases of `/ip firewall filter` and `/ipv6 firewall filter`. The report
   gives each rule a status.
-- In the translation of a filter rule, put the RouterOS comment into the nftables comment. Copy it byte for byte: the
-  lab check finds the rule by its comment. With a changed comment, the check reports a correct rule as failed.
-  Before the check, compare the comments of the export with the comments of the nftables files with a script.
+- Copy the RouterOS comment of each filter rule byte for byte into the nftables comment: the lab check finds the rule
+  by it. Before the check, run `routerdebian comments EXPORT FILE.nft...`; it must list no missing comment.
 - The rules with the status "covered" are checked in the lab. Review the other rules by hand: "partly covered", "not
   covered", "disabled" and "unreachable". List them, with the result of the review, in the translation output.
 - The tools do not make cases for the NAT, mangle and raw menus. Review those rules by hand, and test each port

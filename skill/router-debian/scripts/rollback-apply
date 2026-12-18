@@ -1,0 +1,84 @@
+#!/bin/sh
+# rollback-apply: run a change on a router with an automatic rollback (safety rule 8 of SKILL.md).
+#
+#   rollback-apply [--mode nft|reboot] [--timeout SECONDS] -- COMMAND [ARGUMENT...]
+#   rollback-apply --confirm
+#   rollback-apply --status
+#
+# Run it as root on the router. It arms a timer, then runs COMMAND. If nobody confirms before the timer ends:
+#   --mode nft     (default) loads the nftables ruleset from before COMMAND again. Use it for firewall changes,
+#                  also for a reload or a restart of a firewall unit.
+#   --mode reboot  reboots the router. Use it for changes of addresses, routes or interfaces. A reboot undoes them
+#                  only if nothing was enabled for the boot before the confirmation (rule 8).
+# Confirm from a NEW connection, so that the confirmation proves that the change keeps the management path:
+#   ssh -o ControlPath=none ROUTER sudo rollback-apply --confirm
+#
+# Exit status: the status of COMMAND; 2 if nothing was armed (snapshot failed, timer active, not root, bad usage).
+# The timer has an accuracy of 1 s (without it, systemd can start it up to 1 min late), and it does not survive a
+# reboot. See HOST-08.
+set -u
+
+UNIT=rollback
+DIR=${ROLLBACK_APPLY_DIR:-/run/rollback-apply}
+MODE=nft
+TIMEOUT=120
+
+die() { echo "rollback-apply: $*" >&2; exit 2; }
+
+status() {
+	systemctl list-timers --all --no-pager "$UNIT.timer" 2>/dev/null | sed -n '1,2p'
+	systemctl show -p ActiveState -p Result -p ExecMainExitTimestamp "$UNIT.service" 2>/dev/null
+}
+
+case ${1:-} in
+--confirm)
+	if systemctl is-active --quiet "$UNIT.timer"; then
+		systemctl stop "$UNIT.timer" || die "could not stop $UNIT.timer"
+		echo "rollback-apply: confirmed; the rollback is cancelled"
+		exit 0
+	fi
+	echo "rollback-apply: no rollback is armed. If it ran, the change is undone:" >&2
+	status >&2
+	exit 1
+	;;
+--status)
+	status
+	exit 0
+	;;
+esac
+
+while [ $# -gt 0 ]; do
+	case $1 in
+	--mode | --timeout)
+		[ $# -ge 2 ] || die "$1 needs a value"
+		if [ "$1" = --mode ]; then MODE=$2; else TIMEOUT=$2; fi
+		shift 2
+		;;
+	--) shift; break ;;
+	*) die "usage: rollback-apply [--mode nft|reboot] [--timeout SECONDS] -- COMMAND [ARGUMENT...]" ;;
+	esac
+done
+[ $# -gt 0 ] || die "no COMMAND"
+case $MODE in nft | reboot) ;; *) die "unknown mode: $MODE" ;; esac
+case $TIMEOUT in '' | *[!0-9]*) die "--timeout needs seconds" ;; esac
+[ "$(id -u)" = 0 ] || die "run as root (sudo rollback-apply ...)"
+systemctl is-active --quiet "$UNIT.timer" && die "a rollback is armed already; confirm it or let it run first"
+# A failed rollback keeps its unit name; free it for the new timer.
+systemctl reset-failed "$UNIT.service" "$UNIT.timer" 2>/dev/null
+
+if [ "$MODE" = nft ]; then
+	(umask 077 && mkdir -p "$DIR") || die "cannot make $DIR; nothing armed"
+	nft list ruleset >"$DIR/before.nft" || die "snapshot failed; nothing armed"
+	ACTION="nft flush ruleset; nft -f $DIR/before.nft"
+else
+	ACTION="systemctl reboot"
+fi
+systemd-run --quiet --unit="$UNIT" --on-active="$TIMEOUT" --timer-property=AccuracySec=1s sh -c "$ACTION" ||
+	die "systemd-run failed; nothing armed, COMMAND not run"
+echo "rollback-apply: $MODE rollback armed for $TIMEOUT s"
+
+"$@"
+rc=$?
+echo "rollback-apply: COMMAND exited $rc; the rollback stays armed"
+echo "rollback-apply: test from a new connection, then: ssh -o ControlPath=none ROUTER sudo rollback-apply --confirm"
+exit $rc

@@ -46,7 +46,7 @@ Take the same snapshot before and after, and compare them.
 | Firewall in the packet path | `nft list chains`: each translated built-in chain has a `hook`; a test packet hits a drop rule (FW-06) |
 | Forwarding and per-interface sysctls | `sysctl -a`, filtered for `forwarding`, `accept_ra`, `autoconf`, `rp_filter` |
 | Unit states | `systemctl --failed`, and each router unit |
-| Owner and mode of deployed files | the manifest against `stat`; `find /etc /usr /var/lib -xdev -user <deploying user>` (HOST-07) |
+| Owner and mode of deployed files | `deploy-manifest --check`; `find /etc /usr /var/lib -xdev -user <deploying user>` (HOST-07) |
 | VRRP state on both sides | `journalctl -u keepalived`, RouterOS `/interface vrrp print` |
 | Routing protocol neighbours | `vtysh -c 'show ip ospf neighbor' -c 'show ipv6 ospf6 neighbor' -c 'show bgp summary'` |
 | WAN and prefixes | `ip addr show` on the PPPoE interfaces, the dhcpcd lease |

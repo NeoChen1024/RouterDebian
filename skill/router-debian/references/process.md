@@ -84,8 +84,9 @@ the cutover. Items to examine:
 
 ## 2. Translation
 
-- Write native Debian files in a repository, with a deploy manifest (source, target, mode, owner, syntax check, action
-  after the change).
+- Write native Debian files in a repository, with a deploy manifest `MANIFEST.tsv`. Its tab-separated header is
+  `source target owner mode check action`; one line for each file. Install with `deploy-manifest`, and compare with
+  `deploy-manifest --check`.
 - Run the syntax checks of each component: `nft -c -f`, `vtysh --dryrun -f`, `keepalived -t -f`,
   `systemd-analyze verify`, `sh -n`.
 - Keep files that the cutover changes (production addresses, priorities) apart from files that can be installed early.

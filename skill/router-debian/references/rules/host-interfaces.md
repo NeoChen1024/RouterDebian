@@ -89,8 +89,9 @@
   - With `--no-overwrite-dir`, an existing directory kept its owner and its mode.
   - A trial agent reported that keepalived then refused its notify script, because the path was writable by a normal
     user (VRRP-07).
-- Rule: deploy each file with `install -o root -g root -m MODE`. If you extract an archive as root, use
-  `--no-same-owner --no-overwrite-dir`. The manifest gives the owner and the mode of each file.
+- Rule: deploy with `deploy-manifest` (SKILL.md, Scripts), or each file with `install -o root -g root -m MODE`. If you
+  extract an archive as root, use `--no-same-owner --no-overwrite-dir`. `install -d` also changes the owner and the
+  mode of an existing directory: make only missing directories.
 - Check: `find /etc /usr /var/lib -xdev -user <deploying user>` lists no file. `stat -c '%A %U' /etc /usr` shows the
   values from before the deployment.
 - Evidence: `lab`, GNU tar 1.35 (tar 1.35+dfsg-3.1) on Debian 13, 2026-12-18.
@@ -107,7 +108,8 @@
   - The transient units are in `/run/systemd/transient` (tmpfs). A reboot removes them.
   - In three lab trials, `sudo nft list ruleset > /root/before.nft` failed with "Permission denied", because the
     shell of the user opens the file. The trial agents armed the timer without a snapshot.
-- Rule: use the command of safety rule 8: one root shell, with `&&` between the snapshot and `systemd-run`.
+- Rule: use `rollback-apply` (safety rule 8). It takes the snapshot as root, arms nothing if the snapshot fails, sets
+  `AccuracySec=1s`, and frees the unit name with `reset-failed`.
 - Check: `systemctl show -p AccuracyUSec rollback.timer` shows `1s`; `systemctl list-timers rollback.timer` shows the
   time.
 - Evidence: `lab`, systemd 257.13-1~deb13u1 on Debian 13, 2026-12-18. `read`, systemd.timer(5) of the same version.

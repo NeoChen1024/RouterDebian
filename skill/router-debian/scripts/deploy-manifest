@@ -1,0 +1,115 @@
+#!/bin/sh
+# deploy-manifest: install the files of a translation as its manifest tells, or compare them with the router.
+#
+#   deploy-manifest [--secrets DIR] [--check] MANIFEST SOURCE_DIR
+#
+# MANIFEST is a TSV file. Its first line is the header "source<TAB>target<TAB>owner<TAB>mode"; more columns can
+# follow (for example the syntax check and the action after a change), and this script ignores them. Each other line
+# is one file: the path in SOURCE_DIR, the absolute target path, user:group, and the octal mode.
+#
+# Each @@NAME@@ in a source file becomes the contents of DIR/NAME (without its last newline), if --secrets is given.
+# The script never prints a secret. Without --check, it installs each file with install(1); a missing parent
+# directory gets root:root 0755, and prints "changed" or "same". With --check, it changes nothing and prints "same",
+# "differs", "missing", "owner" or "mode" for each file. Exit status: 0 if all files are the same (--check) or
+# installed; 1 otherwise; 2 for bad usage. Run it as root. It runs no service action: do those with rollback-apply.
+set -u
+
+die() { echo "deploy-manifest: $*" >&2; exit 2; }
+
+SECRETS=
+CHECK=
+while [ $# -gt 0 ]; do
+	case $1 in
+	--secrets)
+		[ $# -ge 2 ] || die "--secrets needs a directory"
+		SECRETS=$2
+		shift 2
+		;;
+	--check) CHECK=1; shift ;;
+	--) shift; break ;;
+	-*) die "unknown option: $1" ;;
+	*) break ;;
+	esac
+done
+[ $# -eq 2 ] || die "usage: deploy-manifest [--secrets DIR] [--check] MANIFEST SOURCE_DIR"
+MANIFEST=$1
+SRC=$2
+[ "$(id -u)" = 0 ] || die "run as root"
+[ -f "$MANIFEST" ] || die "no manifest: $MANIFEST"
+[ -z "$SECRETS" ] || [ -d "$SECRETS" ] || die "no secrets directory: $SECRETS"
+head -n 1 "$MANIFEST" | grep -q "^source	target	owner	mode" || die "the header must start with: source<TAB>target<TAB>owner<TAB>mode"
+
+TMP=$(mktemp -d) || die "mktemp failed"
+trap 'rm -rf "$TMP"' EXIT
+chmod 700 "$TMP"
+
+# render SOURCE OUT: copy SOURCE to OUT, with each @@NAME@@ replaced by the contents of $SECRETS/NAME.
+# awk compares strings with index(), so a secret with "&", "\" or "/" stays as it is.
+render() {
+	if [ -z "$SECRETS" ] || ! grep -q '@@[A-Za-z0-9_.-]*@@' "$1"; then
+		cp "$1" "$2"
+		return
+	fi
+	(umask 077 && awk -v dir="$SECRETS" '
+		function secret(name,   f, line, text, n) {
+			f = dir "/" name; text = ""; n = 0
+			while ((getline line < f) > 0) { text = text (n++ ? "\n" : "") line }
+			if (n == 0) { print "deploy-manifest: no secret " name > "/dev/stderr"; failed = 1 }
+			close(f); return text
+		}
+		{
+			out = ""; rest = $0
+			while (match(rest, /@@[A-Za-z0-9_.-]+@@/)) {
+				out = out substr(rest, 1, RSTART - 1) secret(substr(rest, RSTART + 2, RLENGTH - 4))
+				rest = substr(rest, RSTART + RLENGTH)
+			}
+			print out rest
+		}
+		END { exit failed }' "$1" >"$2")
+}
+
+rc=0
+n=0
+# Read the manifest on file descriptor 3, so that the commands in the loop cannot read it.
+while IFS='	' read -r source target owner mode _ <&3; do
+	n=$((n + 1))
+	[ "$n" -eq 1 ] && continue
+	[ -n "$source" ] || continue
+	case $target in /*) ;; *) echo "line $n: target is not absolute: $target" >&2; rc=1; continue ;; esac
+	case $owner in *:*) ;; *) echo "line $n: owner is not user:group: $owner" >&2; rc=1; continue ;; esac
+	case $mode in [0-7][0-7][0-7] | [0-7][0-7][0-7][0-7]) ;; *) echo "line $n: bad mode: $mode" >&2; rc=1; continue ;; esac
+	if [ ! -f "$SRC/$source" ]; then
+		echo "missing source $source" >&2
+		rc=1
+		continue
+	fi
+	if ! render "$SRC/$source" "$TMP/file"; then
+		echo "line $n: $source not rendered" >&2
+		rc=1
+		continue
+	fi
+	if [ -n "$CHECK" ]; then
+		if [ ! -f "$target" ]; then
+			state=missing
+		elif ! cmp -s "$TMP/file" "$target"; then
+			state=differs
+		elif [ "$(stat -c %U:%G "$target")" != "$owner" ]; then
+			state=owner
+		elif [ "$(stat -c %a "$target")" != "$(echo "$mode" | sed 's/^0*\(.\)/\1/')" ]; then
+			state=mode
+		else
+			state=same
+		fi
+		[ "$state" = same ] || rc=1
+		echo "$state $target"
+		continue
+	fi
+	if [ -f "$target" ] && cmp -s "$TMP/file" "$target"; then state=same; else state=changed; fi
+	# Make only a missing directory: install -d would also change the owner and the mode of an existing one.
+	dir=$(dirname "$target")
+	{ [ -d "$dir" ] || (umask 022 && mkdir -p "$dir"); } &&
+		install -o "${owner%%:*}" -g "${owner#*:}" -m "$mode" "$TMP/file" "$target" ||
+		{ echo "line $n: install failed: $target" >&2; rc=1; continue; }
+	echo "$state $target"
+done 3<"$MANIFEST"
+exit $rc

@@ -5,6 +5,7 @@ import sys
 
 import click
 from routerdebian.cases import generate
+from routerdebian.comments import compare
 from routerdebian.rsc import ExportParseError, parse_export
 
 
@@ -52,3 +53,28 @@ def cases_command(export, report, interfaces: str | None) -> None:
         counts[entry["status"]] = counts.get(entry["status"], 0) + 1
     summary = ", ".join(f"{n} {status}" for status, n in sorted(counts.items()))
     click.echo(f"{export.name}: {len(cases)} cases; rules: {summary}", err=True)
+
+
+@cli.command("comments")
+@click.argument("export", type=click.File("rb"))
+@click.argument("nft_files", nargs=-1, required=True, type=click.File("r"))
+def comments_command(export, nft_files) -> None:
+    """Check that each enabled firewall filter rule of EXPORT has its comment verbatim in NFT_FILES.
+
+    Writes JSON to stdout: the missing comments with their export lines, and the nftables comments that the export
+    does not have. Exits 1 if a comment is missing.
+    """
+    try:
+        parsed = parse_export(export.read().decode("utf-8", "surrogateescape"))
+    except ExportParseError as e:
+        click.echo(f"{export.name}: {e}", err=True)
+        sys.exit(1)
+    result = compare(parsed, [f.read() for f in nft_files])
+    json.dump(result, sys.stdout, indent=1, ensure_ascii=False)
+    sys.stdout.write("\n")
+    click.echo(
+        f"{export.name}: {result['export_comments']} filter rule comments, {len(result['missing'])} missing in the "
+        f"nftables files, {len(result['extra'])} nftables comments not in the export",
+        err=True,
+    )
+    sys.exit(1 if result["missing"] else 0)
