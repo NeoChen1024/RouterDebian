@@ -7,12 +7,18 @@ is a string match.
 
 import re
 
-# A name list: one quoted name, or a brace list whose quoted strings are the names (also the keys of a verdict map).
-_VALUE = r'(?:"([^"]*)"|\{([^}]*)\})'
+# A name list: one quoted name, a variable, or a brace list whose quoted strings and variables are the names (also
+# the keys of a verdict map).
+_VALUE = r'(?:"([^"]*)"|\{([^}]*)\}|\$([\w-]+))'
 _MATCH = re.compile(r"\b(?:iifname|oifname|iif|oif)\s+(?:!=\s*|==\s*)?(?:vmap\s+)?" + _VALUE)
 _DEVICES = re.compile(r"\bdevices\s*=\s*" + _VALUE)
+_DEFINE = re.compile(r"\bdefine\s+([\w-]+)\s*=\s*(\{[^}]*\}|\"[^\"]*\")")
 _SET = re.compile(r"\b(?:set|map)\s+(\S+)\s*\{")
+_TYPE = re.compile(r"\b(?:type|typeof)\s+([^;\n]*)")
+_ELEMENTS = re.compile(r"\belements\s*=\s*\{")
+_ADD_ELEMENT = re.compile(r"\badd\s+element\s+([^{\n]*?)\s*\{([^}]*)\}")
 _QUOTED = re.compile(r'"([^"]*)"')
+_VARIABLE = re.compile(r"\$([\w-]+)")
 _COMMENT = re.compile(r'\bcomment\s+"[^"]*"')
 
 
@@ -39,33 +45,66 @@ def _block_end(text: str, start: int) -> int:
     return i
 
 
-def nft_ifnames(text: str) -> list[tuple[str, int]]:
-    """The interface names in an nftables file, with their line numbers: the names of iifname, oifname, iif, oif and
-    flowtable devices, and the elements of the sets and maps whose type has ifname."""
+def _clean(text: str) -> str:
+    """The text without comments and # lines, with the same line numbers."""
     text = _COMMENT.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), text)
-    text = "\n".join(line if not line.lstrip().startswith("#") else "" for line in text.split("\n"))
+    return "\n".join(line if not line.lstrip().startswith("#") else "" for line in text.split("\n"))
+
+
+def ifname_sets(text: str) -> set[str]:
+    """The names of the sets and maps whose type or typeof has ifname (also iifname and oifname)."""
+    text = _clean(text)
+    found = set()
+    for m in _SET.finditer(text):
+        body = text[m.end() : _block_end(text, m.end())]
+        declared = _TYPE.search(body)
+        if declared and "ifname" in declared.group(1):
+            found.add(m.group(1))
+    return found
+
+
+def nft_ifnames(text: str, sets: set[str] | None = None) -> list[tuple[str, int]]:
+    """The interface names in an nftables file, with their line numbers: the names of iifname, oifname, iif, oif and
+    flowtable devices, the elements of the sets and maps whose type has ifname, and the elements that ``add
+    element`` puts into such a set. ``sets`` gives more set names of that kind, for example from another file. A
+    variable gives the names of its ``define``, with the line of the define."""
+    text = _clean(text)
+    sets = ifname_sets(text) | (sets or set())
 
     def line_of(pos: int) -> int:
         return text.count("\n", 0, pos) + 1
 
+    defines: dict[str, list[tuple[str, int]]] = {}
+    for m in _DEFINE.finditer(text):
+        defines[m.group(1)] = [(q.group(1), line_of(m.start(2) + q.start())) for q in _QUOTED.finditer(m.group(2))]
+
     found = []
+
+    def add_list(inner: str, offset: int) -> None:
+        found.extend((q.group(1), line_of(offset + q.start())) for q in _QUOTED.finditer(inner))
+        for v in _VARIABLE.finditer(inner):
+            found.extend(defines.get(v.group(1), [("$" + v.group(1), line_of(offset + v.start()))]))
+
     for pattern in (_MATCH, _DEVICES):
         for m in pattern.finditer(text):
             if m.group(1) is not None:
                 found.append((m.group(1), line_of(m.start(1))))
+            elif m.group(2) is not None:
+                add_list(m.group(2), m.start(2))
             else:
-                found.extend((q.group(1), line_of(m.start(2) + q.start())) for q in _QUOTED.finditer(m.group(2)))
+                add_list("$" + m.group(3), m.start(3) - 1)
     for m in _SET.finditer(text):
+        if m.group(1) not in sets:
+            continue
         body_start = m.end()
         body = text[body_start : _block_end(text, body_start)]
-        type_line = re.search(r"\btype\s+([^;\n]*)", body)
-        if not type_line or "ifname" not in type_line.group(1):
-            continue
-        elements = re.search(r"\belements\s*=\s*\{", body)
+        elements = _ELEMENTS.search(body)
         if elements:
             start = elements.end()
-            inner = body[start : _block_end(body, start) - 1]
-            found.extend((q.group(1), line_of(body_start + start + q.start())) for q in _QUOTED.finditer(inner))
+            add_list(body[start : _block_end(body, start) - 1], body_start + start)
+    for m in _ADD_ELEMENT.finditer(text):
+        if m.group(1).split()[-1] in sets:
+            add_list(m.group(2), m.start(2))
     return sorted(set(found), key=lambda x: (x[1], x[0]))
 
 
@@ -77,8 +116,11 @@ def check(names: dict[str, str], nft_texts: list[tuple[str, str]], known: list[s
     renamed: dict[str, dict] = {}
     unknown: dict[str, dict] = {}
     count = 0
+    sets: set[str] = set()
+    for _, text in nft_texts:
+        sets |= ifname_sets(text)
     for file_name, text in nft_texts:
-        for name, line in nft_ifnames(text):
+        for name, line in nft_ifnames(text, sets):
             count += 1
             where = {"file": file_name, "line": line}
             if name.endswith("*"):

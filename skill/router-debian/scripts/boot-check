@@ -1,11 +1,12 @@
 #!/bin/sh
 # Usage: boot-check [--timeout S]
-# Checks the current boot (HOST-09). Waits up to S seconds (default 300) while systemd is "starting", then shows
-# the system state, the failed units, the queued jobs and the ordering cycles of this boot.
+# Checks the current boot (HOST-09). Shows the ordering cycles of this boot first: systemd logs them when the boot
+# starts. Then waits up to S seconds (default 60) while systemd is "starting", and shows the state, the failed units
+# and the queued jobs. A cycle can delete the start job of a unit and leave the state "running".
 # Exit status: 0 if the state is "running" and the boot has no ordering cycle; 1 if not; 2 for a usage error.
 set -u
 
-timeout=300
+timeout=60
 while [ $# -gt 0 ]; do
 	case $1 in
 	--timeout)
@@ -13,11 +14,22 @@ while [ $# -gt 0 ]; do
 		timeout=$2
 		shift 2
 		;;
-	-h | --help) sed -n '2,5p' "$0"; exit 0 ;;
+	-h | --help) sed -n '2,6p' "$0"; exit 0 ;;
 	*) echo "boot-check: unknown argument: $1" >&2; exit 2 ;;
 	esac
 done
 case $timeout in '' | *[!0-9]*) echo "boot-check: --timeout needs whole seconds" >&2; exit 2 ;; esac
+
+rc=0
+# Only the messages of systemd itself: the journal also records command lines (sudo, qemu-ga), and the command
+# line of a search for the text contains the text.
+cycles=$(journalctl -b -q -o cat -t systemd --no-pager | grep -E 'ordering cycle|Found dependency on')
+if [ -n "$cycles" ]; then
+	printf 'ordering cycles:\n%s\n' "$cycles"
+	rc=1
+else
+	echo "ordering cycles: none"
+fi
 
 waited=0
 state=$(systemctl is-system-running 2>/dev/null)
@@ -27,7 +39,6 @@ while { [ "$state" = starting ] || [ "$state" = initializing ]; } && [ "$waited"
 	state=$(systemctl is-system-running 2>/dev/null)
 done
 
-rc=0
 echo "state: $state (waited $waited s)"
 [ "$state" = running ] || rc=1
 
@@ -36,14 +47,6 @@ failed=$(systemctl --failed --plain --no-legend --no-pager)
 
 jobs=$(systemctl list-jobs --no-legend --no-pager)
 [ -z "$jobs" ] || printf 'queued jobs:\n%s\n' "$jobs"
-
-# Only the messages of systemd itself: the journal also records command lines (sudo, qemu-ga), and the command
-# line of a search for the text contains the text.
-cycles=$(journalctl -b -q -o cat -t systemd --no-pager | grep -E 'ordering cycle|Found dependency on')
-if [ -n "$cycles" ]; then
-	printf 'ordering cycles:\n%s\n' "$cycles"
-	rc=1
-fi
 
 [ $rc -ne 0 ] || echo "boot-check: ok"
 exit $rc

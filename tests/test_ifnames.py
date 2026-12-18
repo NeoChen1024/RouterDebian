@@ -37,6 +37,23 @@ table inet ft {
 }
 """
 
+# A second file: a variable, a set declared with typeof, and "add element" into a set of the first file.
+NFT2 = """define UPLINKS = { "ether1", "enp4s0" }
+define HOME = "VLAN10-Home"
+table inet extra {
+    set guests {
+        typeof meta iifname
+        elements = { "VLAN1-Kaihome" }
+    }
+    chain input {
+        iifname $UPLINKS drop
+        oifname { $HOME, "wg-usvps" } accept
+        iifname $NOT_DEFINED drop
+    }
+}
+add element inet filter lan_in { "VLAN1-Kaihome" }
+"""
+
 
 class IfnamesTest(unittest.TestCase):
     def test_names_and_lines(self):
@@ -79,6 +96,25 @@ class IfnamesTest(unittest.TestCase):
     def test_mgmt_without_known(self):
         result = check(read_map(MAP), [("filter.nft", NFT)], [])
         self.assertIn("mgmt", [e["name"] for e in result["unknown"]])
+
+    def test_defines_typeof_and_add_element(self):
+        self.assertEqual(
+            nft_ifnames(NFT2, {"lan_in"}),
+            [
+                ("enp4s0", 1),
+                ("ether1", 1),
+                ("VLAN10-Home", 2),
+                ("VLAN1-Kaihome", 6),
+                ("wg-usvps", 10),
+                ("$NOT_DEFINED", 11),
+                ("VLAN1-Kaihome", 14),
+            ],
+        )
+        result = check(read_map(MAP), [("filter.nft", NFT), ("extra.nft", NFT2)], ["mgmt"])
+        renamed = {e["name"]: e["places"] for e in result["routeros_names"]}
+        self.assertIn({"file": "extra.nft", "line": 14}, renamed["VLAN1-Kaihome"])
+        self.assertIn({"file": "extra.nft", "line": 6}, renamed["VLAN1-Kaihome"])
+        self.assertIn("$NOT_DEFINED", [e["name"] for e in result["unknown"]])
 
 
 if __name__ == "__main__":

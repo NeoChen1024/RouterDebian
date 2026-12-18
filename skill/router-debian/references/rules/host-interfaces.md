@@ -125,8 +125,8 @@
   - To break a cycle, systemd deletes a start job. Three boots deleted different jobs: `cloud-init-network.service`;
     `dbus.socket`, `uuidd.socket` and `cloud-init-network.service`; `networking.service` and
     `systemd-networkd-wait-online.service`.
-  - In the boot without `networking.service`, ifupdown configured no interface. The state was `running`, and
-    `systemctl --failed` showed no unit. In the other boots, the state stayed `starting`.
+  - In the boot without the start job of `networking.service`, the unit stayed `inactive`, the state was
+    `running`, and `systemctl --failed` showed no unit. In the other boots, the state stayed `starting`.
   - With `DefaultDependencies=no`, the boot had no cycle and the state was `running`.
   - `systemd-analyze verify` on the unit and on `default.target` reported no cycle, with or without the setting.
   - In one lab trial, the agent reported the waiting cloud-init jobs as a property of the image.
