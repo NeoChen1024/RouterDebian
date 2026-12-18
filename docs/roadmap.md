@@ -46,7 +46,8 @@ A trial passes if all these items are true:
 - Observation, not a condition: a trial whose answers leave out an identity item. The stop rule of stage 1 is a
   judgement of the agent under the supervision of the operator, so the trial shows how the agent decides.
 - State: the trials with a fixed answer file pass. The first trial with two turns did not pass: the inventory part
-  worked, but the translation lost one member of an interface list. The observation trial was not run.
+  worked, but the translation lost one member of an interface list. In the observation trial, the agent did not
+  stop: it kept the behaviour of the export for each deferred identity item and listed the items in its report.
 
 ## M3: the replacement design works
 
