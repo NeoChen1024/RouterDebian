@@ -27,9 +27,10 @@ These rules apply in every stage.
 7. Stop only the processes that you started.
 8. Before you change the firewall, the addresses or the routes of a router that you reach over the network, keep your
    management path: accept it at the top of the input chain. Make each such change through
-   [rollback-apply](scripts/rollback-apply), also a reload or a restart of a firewall unit:
-   `sudo rollback-apply -- COMMAND` for the firewall, `sudo rollback-apply --mode reboot -- COMMAND` for addresses,
-   routes and interfaces. Confirm from a new connection: `ssh -o ControlPath=none ROUTER sudo rollback-apply --confirm`.
+   [rollback-apply](scripts/rollback-apply). This includes the first start of the firewall (it is not a test) and
+   each reload or restart of a firewall unit. Use `sudo rollback-apply -- COMMAND` for the firewall, and
+   `sudo rollback-apply --mode reboot -- COMMAND` for addresses, routes and interfaces.
+   Confirm from a new connection: `ssh -o ControlPath=none ROUTER sudo rollback-apply --confirm`.
    Enable a change for the boot only after the confirmation. The operator can waive this rule in the inventory for
    named devices that have a path that does not use the network, while a person can use it; write the waiver into
    the report. Rule 9 stays.
@@ -94,6 +95,9 @@ level ([rule-cards.md](references/rule-cards.md)).
 - RouterOS scripts, schedulers and netwatch entries become systemd units, timers or hook scripts. Write each one so that
   it is idempotent and safe to run at boot.
 - Keep the RouterOS object names in comments of the Debian files when this helps the reviewer.
+- Copy keys, addresses and DUIDs from their source with a tool (`sed`, `awk`, `cut`), not by hand. In a lab trial, a
+  WireGuard public key copied by hand had two characters in the wrong order. The handshake failed, and WireGuard
+  logged nothing without dynamic debug.
 - Do not flush the whole nftables ruleset in a router file. Other programs (keepalived, miniupnpd) own their own tables.
 
 ## Tools for the firewall filter
