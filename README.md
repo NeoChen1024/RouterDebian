@@ -96,7 +96,7 @@ If an export has a construct that the recorded exports do not have, the parser s
 | `python-src/routerdebian/` | The `routerdebian` command and its modules. |
 | `tests/` | Unit tests, and fixtures recorded from a lab RouterOS router (`tests/fixtures/capture.sh`). |
 | `lab/` | The scripts that build the lab VMs, send the test cases and compare the results. |
-| `dashboard/` | `routerdebian-dashboard`, in Rust, and an example systemd unit. |
+| `dashboard/` | `routerdebian-dashboard` and `routerdebian-collector`, in Rust, with example systemd units. |
 | `examples/` | Sanitized real exports ([examples/README.md](examples/README.md)). |
 | `docs/` | The differential test, the roadmap, open questions about behaviour, and prior art. |
 | `third-party.lock` | SHA-256 and source URL of the external files of the lab. |

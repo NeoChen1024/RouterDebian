@@ -1,0 +1,38 @@
+# Example unit. systemd starts it when routerdebian-dashboard connects to the socket.
+[Unit]
+Description=Privileged collector of the router dashboard
+Documentation=https://github.com/NeoChen1024/RouterDebian/tree/master/dashboard
+Requires=routerdebian-collector.socket
+After=routerdebian-collector.socket
+
+[Service]
+ExecStart=/usr/local/bin/routerdebian-collector
+Restart=on-failure
+RestartSec=5s
+
+DynamicUser=yes
+# The WireGuard netlink request needs CAP_NET_ADMIN. The collector has no other capability and no network socket.
+AmbientCapabilities=CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=yes
+NoExecPaths=/
+ExecPaths=/usr/local/bin/routerdebian-collector
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_NETLINK AF_UNIX
+IPAddressDeny=any
+SystemCallArchitectures=native
+SystemCallFilter=@system-service

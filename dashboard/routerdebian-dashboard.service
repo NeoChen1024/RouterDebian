@@ -14,6 +14,8 @@ RestartSec=5s
 RestartPreventExitStatus=2
 
 DynamicUser=yes
+# Access to the socket of routerdebian-collector, if it is installed.
+SupplementaryGroups=routerdebian-socket
 CapabilityBoundingSet=
 NoNewPrivileges=yes
 # The program starts no other program: nothing other than its own file can be executed.
@@ -34,7 +36,7 @@ RestrictRealtime=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
-RestrictAddressFamilies=AF_NETLINK AF_INET AF_INET6
+RestrictAddressFamilies=AF_NETLINK AF_INET AF_INET6 AF_UNIX
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 

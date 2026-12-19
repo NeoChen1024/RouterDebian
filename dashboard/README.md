@@ -3,6 +3,12 @@
 `routerdebian-dashboard` is a read-only web page with the live state of a Debian router. It is a separate part of
 the project: the skill does not install it.
 
+The dashboard has two programs:
+
+- `routerdebian-dashboard` serves the page. It needs no privilege.
+- `routerdebian-collector` reads the state that needs a privilege (WireGuard) and sends it to the dashboard over a
+  Unix socket. It is optional.
+
 ## What the page shows
 
 | Section | Content | Source |
@@ -12,13 +18,16 @@ the project: the skill does not install it.
 | System | CPU use (total and per CPU), load average (1, 5 and 15 min), interrupts, softirqs and context switches per second, memory, conntrack entries, uptime, temperatures | `/proc`, `/sys/class/hwmon`, `/sys/class/thermal` |
 | Disks | Read and write bytes per second, reads and writes per second, and busy time of each whole block device (no partitions, loop or RAM devices) | `/proc/diskstats`, `/sys/block` |
 | VRRP | Each keepalived instance with `use_vmac`: VRID, family, MASTER or not, virtual addresses | rtnetlink link and address dumps |
-| Interfaces | State, rates, packet rates, errors, drops and addresses of each interface | rtnetlink link and address dumps |
+| WireGuard | Each peer of each device: endpoint, allowed IPs, age of the latest handshake, rates (collector only) | generic netlink `wireguard` |
+| Interfaces | State, rates, packet rates, errors, drops, MAC and addresses of each interface | rtnetlink link and address dumps |
 
 The page hides interfaces that are down, but it always shows the WAN interfaces. A check box shows all interfaces.
 If the lower interface of an interface is in another network namespace (for example a veth of a container), the page
 shows the namespace id instead of a name.
 
 ## Design
+
+### Dashboard
 
 - The program starts no other program. It reads the kernel through rtnetlink sockets, `/proc` and `/sys`.
 - The program needs no capability. A user with no capability can read the rtnetlink dumps of links, addresses and
@@ -34,8 +43,31 @@ shows the namespace id instead of a name.
 - The program keeps no history and writes no file. The page keeps the graph data in the browser.
 - The HTTP server accepts only GET, with HTTP/1.1. If all connections of an address are in use, it replies 503.
 
-The route dump contains all routes of all tables, because the kernel cannot filter a dump by prefix length. A router
-with a full BGP table therefore makes a large dump after each route change.
+The program asks for all routes of all tables and keeps the default routes. A router with a full BGP table therefore
+makes a large dump after each route change.
+
+### Collector
+
+The page faces the network, so the program that serves it has no privilege. The state that needs a privilege comes
+from a separate program with a small attack surface:
+
+- The collector has CAP_NET_ADMIN and no other capability. It opens no network socket.
+- The collector only sends. It reads nothing from the connection, so the dashboard cannot give it a command.
+- systemd makes the socket (`routerdebian-collector.socket`). Members of the group `routerdebian-socket` can connect.
+- The collector serves one connection at a time. It samples only while a connection is open. The dashboard keeps
+  the connection open only while the page has clients.
+- The output types of the collector have no field for a private key or a preshared key.
+
+Each message is one line of JSON:
+
+```json
+{"v": 1, "section": "wireguard", "time_ms": 0, "interval_ms": 1000.1, "data": {}}
+```
+
+The dashboard reads `v` and `section` and copies `data` unchanged into the snapshot. A new section therefore changes
+only the collector and the page. The dashboard refuses a line with another `v` or with a section name that is not
+1 to 32 characters of `a-z`, `0-9`, `-` and `_`. A section name that the dashboard uses itself keeps the dashboard
+data. If the connection fails, the dashboard tries again after 5 s, and the page shows the error.
 
 ### VRRP
 
@@ -53,11 +85,14 @@ causes.
 `/events` and `/snapshot.json` send one JSON document for each sample:
 
 ```json
-{"v": 1, "host": "router", "time_ms": 0, "sections": {"wan": {"source": "dashboard", "time_ms": 0, "interval_ms": 1000.2, "data": {}}}}
+{"v": 1, "host": "router", "time_ms": 0, "collector": null, "sections": {"wan": {"source": "dashboard", "time_ms": 0, "interval_ms": 1000.2, "data": {}}}}
 ```
 
 - `v` is the version of the envelope. A new section or a new field in a section does not change it.
-- `sections` has one entry for each section: `wan`, `routes`, `vrrp`, `interfaces`, `system` and `disks`.
+- `sections` has one entry for each section: `wan`, `routes`, `vrrp`, `interfaces`, `system` and `disks`, and
+  `wireguard` from the collector.
+- `collector` is the state of the connection to the collector (`connected`, `error`), or null if no collector is
+  configured.
 - `source` tells which program made the section. `interval_ms` is the time since the previous sample of the
   section, or null if the section has no rates in this sample.
 - The program copies the `data` of a section unchanged. A reader ignores sections and fields that it does not know.
@@ -72,7 +107,8 @@ rustup target add x86_64-unknown-linux-musl
 cargo build --release --locked --target x86_64-unknown-linux-musl
 ```
 
-`Cargo.lock` is in the repository. `--locked` builds with the dependency versions of that file.
+The build makes both programs. `Cargo.lock` is in the repository. `--locked` builds with the dependency versions of
+that file.
 
 For an arm64 router, use the target `aarch64-unknown-linux-musl` and a linker for that target.
 
@@ -96,9 +132,13 @@ with exit code 2.
 | `wan` | `--wan NAME` | `[]` | Interfaces for the WAN total. Give the option again, or separate the names with commas. |
 | `interval-ms` | `--interval-ms N` | 1000 | Time between two samples, from 200 to 60000 ms. |
 | `max-connections` | `--max-connections N` | 32 | Maximum number of open connections for each address. |
+| `collector` | `--collector PATH` | none | Unix socket of the collector. Without it, the page has no collector sections. |
 | | `--once` | | Take two samples, write the second one as JSON to stdout, and stop. |
 
 `/snapshot.json` gives one sample as JSON.
+
+`routerdebian-collector` has these options: `--listen PATH` (a socket path, if systemd does not pass a socket),
+`--interval-ms N` (default 1000) and `--once` (write the lines of one sample to stdout and stop).
 
 ### WAN interfaces
 
@@ -111,12 +151,22 @@ names it too. This occurs after a PPPoE session starts again, because the new in
 
 ## Install
 
-1. Copy the binary to `/usr/local/bin/routerdebian-dashboard`.
-2. Copy [dashboard.toml](dashboard.toml) to `/etc/routerdebian/dashboard.toml`, and set `listen` and `wan`.
-3. Copy [routerdebian-dashboard.service](routerdebian-dashboard.service) to `/etc/systemd/system/`.
-4. Run `systemctl enable --now routerdebian-dashboard`.
+1. Copy the binaries to `/usr/local/bin/`.
+2. Copy [routerdebian-socket.sysusers](routerdebian-socket.sysusers) to
+   `/etc/sysusers.d/routerdebian-socket.conf` (make the directory if it does not exist), then run
+   `systemd-sysusers`. The dashboard unit needs this group, also without the collector.
+3. Copy [dashboard.toml](dashboard.toml) to `/etc/routerdebian/dashboard.toml`. Set `listen` and `wan`, and
+   `collector` if you install the collector.
+4. Copy the units to `/etc/systemd/system/`: [routerdebian-dashboard.service](routerdebian-dashboard.service), and
+   for the collector [routerdebian-collector.socket](routerdebian-collector.socket) and
+   [routerdebian-collector.service](routerdebian-collector.service).
+5. Run `systemctl enable --now routerdebian-collector.socket` (collector only), then
+   `systemctl enable --now routerdebian-dashboard`.
 
-The unit runs the program as a dynamic user with no capability. It allows the execution of the binary only.
+Both units run their program as a dynamic user, and allow the execution of their binary only. The group of the
+socket has a name of its own: systemd makes a dynamic user and a group with the name of the unit, so a static group
+`routerdebian-dashboard` stops the dashboard unit (lab, Debian 13: "User or group with specified name already
+exists").
 
 ## Access
 
@@ -131,3 +181,5 @@ on `/events` after 15 s without a sample, so a proxy does not close an idle stre
 - `cargo test` runs the unit tests of the parsers and of the rate calculation.
 - [lab/dashboard-check.py](../lab/dashboard-check.py) compares one sample with the output of iproute2 on a lab
   router.
+- [lab/wireguard-check.py](../lab/wireguard-check.py) compares the WireGuard section with the output of
+  `wg show all` on a lab router. It does not ask wg for private keys.

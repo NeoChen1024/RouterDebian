@@ -2,7 +2,7 @@
 
 use bytes::Bytes;
 use std::sync::Arc;
-use tokio::sync::{Notify, watch};
+use tokio::sync::watch;
 
 #[derive(Default)]
 pub struct Published {
@@ -13,7 +13,15 @@ pub struct Published {
 
 pub struct Hub {
     tx: watch::Sender<Arc<Published>>,
-    joined: Notify,
+    /// Count of joins. More than one task waits for clients (the sampler and the collector reader), and a watch
+    /// channel wakes all of them.
+    joined: watch::Sender<u64>,
+}
+
+impl Default for Hub {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Hub {
@@ -21,7 +29,7 @@ impl Hub {
         let (tx, _) = watch::channel(Arc::new(Published::default()));
         Hub {
             tx,
-            joined: Notify::new(),
+            joined: watch::Sender::new(0),
         }
     }
 
@@ -31,20 +39,27 @@ impl Hub {
         let idle = self.tx.receiver_count() == 0;
         let mut rx = self.tx.subscribe();
         let seq = rx.borrow_and_update().seq;
-        // If the sampler does not wait now, the permit stays, and its next wait ends at once. The loop in
-        // wait_for_clients then checks the receiver count again.
-        self.joined.notify_one();
+        self.joined.send_modify(|n| *n += 1);
         (rx, seq, idle)
     }
 
     /// Wait until at least one reader is registered. Return true if the sampler had to wait.
     pub async fn wait_for_clients(&self) -> bool {
+        // Subscribe before the check: a join after the check then marks the receiver as changed.
+        let mut joins = self.joined.subscribe();
         let mut waited = false;
         while self.tx.receiver_count() == 0 {
             waited = true;
-            self.joined.notified().await;
+            if joins.changed().await.is_err() {
+                break;
+            }
         }
         waited
+    }
+
+    /// True if no reader is registered.
+    pub fn idle(&self) -> bool {
+        self.tx.receiver_count() == 0
     }
 
     pub fn publish(&self, json: String) {
@@ -95,15 +110,33 @@ mod tests {
             let (rx, seq, idle) = hub.join();
             assert_eq!((seq, idle), (0, true));
             assert!(waiter.await.unwrap());
-            // This join stores a permit, because no task waits now.
+            // A join while no task waits must not end a later wait while no reader is registered.
             let (rx2, _, _) = hub.join();
             drop((rx, rx2));
-            // The stale permit must not end the wait while no reader is registered.
             assert!(
                 tokio::time::timeout(Duration::from_millis(50), hub.wait_for_clients())
                     .await
                     .is_err()
             );
+        });
+    }
+
+    #[test]
+    fn two_tasks_wait_and_both_wake() {
+        run(async {
+            let hub = Arc::new(Hub::new());
+            let a = tokio::spawn({
+                let hub = hub.clone();
+                async move { hub.wait_for_clients().await }
+            });
+            let b = tokio::spawn({
+                let hub = hub.clone();
+                async move { hub.wait_for_clients().await }
+            });
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            let _reader = hub.join();
+            let both = tokio::time::timeout(Duration::from_millis(200), async { (a.await.unwrap(), b.await.unwrap()) });
+            assert_eq!(both.await.unwrap(), (true, true));
         });
     }
 

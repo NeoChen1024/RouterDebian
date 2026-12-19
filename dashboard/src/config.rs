@@ -31,6 +31,10 @@ pub struct Args {
     /// Maximum number of open HTTP connections for each address (default 32).
     #[arg(long)]
     pub max_connections: Option<usize>,
+    /// Unix socket of routerdebian-collector. Replaces "collector" of the file. Without a socket, the page has no
+    /// collector sections.
+    #[arg(long)]
+    pub collector: Option<PathBuf>,
     /// Take two samples, print the second one as JSON to stdout, and stop.
     #[arg(long)]
     pub once: bool,
@@ -44,6 +48,7 @@ pub struct File {
     pub wan: Option<Vec<String>>,
     pub interval_ms: Option<u64>,
     pub max_connections: Option<usize>,
+    pub collector: Option<PathBuf>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -52,6 +57,7 @@ pub struct Settings {
     pub wan: Vec<String>,
     pub interval_ms: u64,
     pub max_connections: usize,
+    pub collector: Option<PathBuf>,
 }
 
 /// Read the file of `--config`, or the default file if it exists. A file that `--config` names must exist.
@@ -94,11 +100,13 @@ pub fn merge(args: &Args, file: File) -> Result<Settings, String> {
     if listen.is_empty() {
         return Err("listen has no address".into());
     }
+    let collector = args.collector.clone().or(file.collector);
     Ok(Settings {
         listen,
         wan,
         interval_ms,
         max_connections,
+        collector,
     })
 }
 

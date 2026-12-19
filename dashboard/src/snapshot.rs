@@ -1,6 +1,7 @@
 //! The JSON document that the page receives. It has a fixed envelope and a map of sections. The program does not
 //! need to know the content of a section that the collector sends: it copies the section data unchanged.
 
+use crate::collector::Status;
 use serde::Serialize;
 use serde_json::value::RawValue;
 use std::collections::BTreeMap;
@@ -35,14 +36,17 @@ pub struct Snapshot<'a> {
     pub v: u32,
     pub host: Option<&'a str>,
     pub time_ms: u64,
+    /// State of the connection to the collector, or null if no collector is configured.
+    pub collector: Option<&'a Status>,
     pub sections: BTreeMap<&'a str, &'a Section>,
 }
 
-pub fn render(host: Option<&str>, time_ms: u64, sections: &[(&str, &Section)]) -> String {
+pub fn render(host: Option<&str>, time_ms: u64, collector: Option<&Status>, sections: &[(&str, &Section)]) -> String {
     let snapshot = Snapshot {
         v: VERSION,
         host,
         time_ms,
+        collector,
         sections: sections.iter().copied().collect(),
     };
     serde_json::to_string(&snapshot).expect("a snapshot always serializes")
@@ -61,7 +65,7 @@ mod tests {
             interval_ms: None,
             data: raw,
         };
-        let json = render(Some("r1"), 7, &[("wireguard", &s)]);
+        let json = render(Some("r1"), 7, None, &[("wireguard", &s)]);
         let v: serde_json::Value = serde_json::from_str(&json).unwrap();
         assert_eq!(v["v"], 1);
         assert_eq!(v["sections"]["wireguard"]["data"]["future"], true);

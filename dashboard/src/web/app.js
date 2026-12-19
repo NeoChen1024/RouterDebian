@@ -42,6 +42,12 @@ function duration(s) {
   return (d ? d + "d " : "") + h + "h " + m + "m";
 }
 
+function age(s) {
+  if (s < 120) return Math.round(s) + " s";
+  if (s < 7200) return Math.round(s / 60) + " min";
+  return duration(s);
+}
+
 function drawChart() {
   const c = $("wan-chart");
   const w = c.clientWidth, h = c.clientHeight, r = window.devicePixelRatio || 1;
@@ -174,6 +180,38 @@ function renderInterfaces(s) {
   tb.replaceChildren(...rows);
 }
 
+// WireGuard starts a new handshake about every 2 minutes while there is traffic. An older handshake means that the
+// session has no recent traffic, or that the peer does not answer.
+const HANDSHAKE_OLD_S = 180;
+
+function renderWireGuard(v, collector) {
+  const box = $("wireguard-box");
+  box.hidden = !collector && !v.wireguard;
+  const notes = [];
+  if (collector && !collector.connected) notes.push("Collector not connected" + (collector.error ? ": " + collector.error : "."));
+  if (v.wireguard && v.wireguard.error) notes.push(v.wireguard.error);
+  $("wireguard-note").textContent = notes.join(" ");
+  const rows = [];
+  const now = Date.now() / 1000;
+  for (const d of v.wireguard ? v.wireguard.devices : []) {
+    for (const p of d.peers) {
+      const tr = el("tr");
+      tr.append(el("td", d.name + (d.listen_port ? " :" + d.listen_port : "")));
+      const key = el("td", p.public_key.slice(0, 8) + "…", "addrs");
+      key.title = p.public_key;
+      tr.append(key, el("td", p.endpoint || "–", "addrs"), el("td", p.allowed_ips.join("  "), "addrs"));
+      if (p.latest_handshake_s === null) tr.append(el("td", "never", "down"));
+      else {
+        const ago = Math.max(0, now - p.latest_handshake_s);
+        tr.append(el("td", age(ago) + " ago", ago > HANDSHAKE_OLD_S ? "other" : "up"));
+      }
+      tr.append(el("td", bits(p.rx_bps), "num"), el("td", bits(p.tx_bps), "num"));
+      rows.push(tr);
+    }
+  }
+  $("wireguard").tBodies[0].replaceChildren(...rows);
+}
+
 function renderVrrp(s) {
   const rows = s.vrrp.map((r) => {
     const tr = el("tr");
@@ -215,6 +253,7 @@ function render(s) {
   if (v.wan) renderWan(v);
   if (v.routes) renderRoutes(v);
   if (v.vrrp) renderVrrp(v);
+  renderWireGuard(v, s.collector);
   if (v.system) renderSystem(v);
   if (v.disks) renderDisks(v);
   if (v.wan && v.interfaces) renderInterfaces(v);

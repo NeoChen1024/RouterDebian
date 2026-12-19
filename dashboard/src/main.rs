@@ -1,19 +1,14 @@
 //! routerdebian-dashboard: a read-only web page with the live state of a Debian router.
 
-mod config;
-mod http;
-mod hub;
-mod netlink;
-mod sample;
-mod snapshot;
-mod system;
-
 use clap::Parser;
-use config::Args;
-use hub::Hub;
-use sample::Sampler;
+use routerdebian_dashboard::collector::{self, Collected};
+use routerdebian_dashboard::config::{self, Args};
+use routerdebian_dashboard::hub::Hub;
+use routerdebian_dashboard::sample::{self, Sampler};
+use routerdebian_dashboard::{http, snapshot};
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
@@ -69,6 +64,11 @@ fn main() -> ExitCode {
 
 async fn run(settings: config::Settings, mut sampler: Sampler, interval: Duration) -> ExitCode {
     let hub = Arc::new(Hub::new());
+    let collected = settings.collector.as_ref().map(|path| {
+        let shared = Arc::new(Mutex::new(Collected::default()));
+        tokio::spawn(collector::run(path.clone(), hub.clone(), shared.clone()));
+        shared
+    });
     for addr in &settings.listen {
         let listener = match TcpListener::bind(addr).await {
             Ok(l) => l,
@@ -93,7 +93,7 @@ async fn run(settings: config::Settings, mut sampler: Sampler, interval: Duratio
         // The netlink dumps and the file reads block. They run on the blocking pool, so that a large dump does not
         // stop the HTTP connections.
         let task = tokio::task::spawn_blocking(move || {
-            let result = sampler.sample().map(|s| render(&s));
+            let result = sampler.sample();
             (sampler, result)
         });
         let result;
@@ -105,7 +105,7 @@ async fn run(settings: config::Settings, mut sampler: Sampler, interval: Duratio
             }
         };
         match result {
-            Ok(json) => hub.publish(json),
+            Ok(local) => hub.publish(render_with(&local, collected.as_deref())),
             Err(e) => eprintln!("sample failed: {e}"),
         }
         // Keep a fixed schedule. If a sample was late by more than one interval, start the schedule again.
@@ -119,6 +119,24 @@ async fn run(settings: config::Settings, mut sampler: Sampler, interval: Duratio
 }
 
 fn render(local: &sample::Local) -> String {
-    let sections: Vec<(&str, &snapshot::Section)> = local.sections.iter().map(|(n, s)| (*n, s)).collect();
-    snapshot::render(local.host.as_deref(), local.time_ms, &sections)
+    render_with(local, None)
+}
+
+/// The sections of the dashboard, then the sections of the collector whose names the dashboard does not use.
+fn render_with(local: &sample::Local, collected: Option<&Mutex<Collected>>) -> String {
+    let mut sections: Vec<(&str, &snapshot::Section)> = local.sections.iter().map(|(n, s)| (*n, s)).collect();
+    let guard = collected.map(|c| c.lock().unwrap());
+    if let Some(c) = &guard {
+        for (name, s) in &c.sections {
+            if !sections.iter().any(|(n, _)| n == name) {
+                sections.push((name.as_str(), s));
+            }
+        }
+    }
+    snapshot::render(
+        local.host.as_deref(),
+        local.time_ms,
+        guard.as_ref().map(|c| &c.status),
+        &sections,
+    )
 }

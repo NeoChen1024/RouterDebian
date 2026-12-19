@@ -11,8 +11,9 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 const NLMSG_HDRLEN: usize = 16;
 const NLMSG_ERROR: u16 = 2;
 const NLMSG_DONE: u16 = 3;
-const NLM_F_REQUEST: u16 = 0x01;
-const NLM_F_DUMP: u16 = 0x300;
+pub(crate) const NLM_F_REQUEST: u16 = 0x01;
+pub(crate) const NLM_F_ACK: u16 = 0x04;
+pub(crate) const NLM_F_DUMP: u16 = 0x300;
 
 const RTM_GETLINK: u16 = 18;
 const RTM_NEWLINK: u16 = 16;
@@ -45,6 +46,9 @@ const RTA_MULTIPATH: u16 = 9;
 const RTA_TABLE: u16 = 15;
 const RTA_VIA: u16 = 18;
 const RTA_NH_ID: u16 = 30;
+
+/// Multicast group that announces a new, changed or removed link.
+pub const GROUP_LINK: u32 = 0x1;
 
 /// Multicast groups that announce a change of an address or a route.
 pub const GROUPS_ADDR_ROUTE: u32 = 0x10 | 0x40 | 0x100 | 0x400;
@@ -118,6 +122,7 @@ pub struct DefaultRoute {
 
 pub struct Socket {
     fd: OwnedFd,
+    protocol: i32,
     seq: u32,
     buf: Vec<u8>,
 }
@@ -125,12 +130,17 @@ pub struct Socket {
 impl Socket {
     /// Open a NETLINK_ROUTE socket. If `groups` is not zero, the socket joins these multicast groups and does not block.
     pub fn open(groups: u32) -> io::Result<Self> {
+        Self::open_protocol(libc::NETLINK_ROUTE, groups)
+    }
+
+    /// Open a netlink socket of `protocol`, for example NETLINK_GENERIC.
+    pub fn open_protocol(protocol: i32, groups: u32) -> io::Result<Self> {
         let mut flags = libc::SOCK_RAW | libc::SOCK_CLOEXEC;
         if groups != 0 {
             flags |= libc::SOCK_NONBLOCK;
         }
         // SAFETY: plain system call; the result is checked.
-        let raw = unsafe { libc::socket(libc::AF_NETLINK, flags, libc::NETLINK_ROUTE) };
+        let raw = unsafe { libc::socket(libc::AF_NETLINK, flags, protocol) };
         if raw < 0 {
             return Err(io::Error::last_os_error());
         }
@@ -153,6 +163,7 @@ impl Socket {
         }
         Ok(Socket {
             fd,
+            protocol,
             seq: 0,
             buf: vec![0; RECV_BUF],
         })
@@ -187,13 +198,26 @@ impl Socket {
         }
     }
 
-    fn dump<F: FnMut(u16, &[u8])>(&mut self, msg_type: u16, family_header: &[u8], mut each: F) -> io::Result<()> {
+    fn dump<F: FnMut(u16, &[u8])>(&mut self, msg_type: u16, family_header: &[u8], each: F) -> io::Result<()> {
+        self.exchange(msg_type, NLM_F_REQUEST | NLM_F_DUMP, family_header, each)
+    }
+
+    /// Send one request and pass each reply message to `each`. The exchange ends with NLMSG_DONE (a dump) or with an
+    /// acknowledgement (a request with NLM_F_ACK).
+    pub(crate) fn exchange<F: FnMut(u16, &[u8])>(
+        &mut self,
+        msg_type: u16,
+        flags: u16,
+        payload: &[u8],
+        mut each: F,
+    ) -> io::Result<()> {
+        let family_header = payload;
         self.seq = self.seq.wrapping_add(1);
         let len = NLMSG_HDRLEN + family_header.len();
         let mut req = Vec::with_capacity(len);
         req.extend_from_slice(&(len as u32).to_ne_bytes());
         req.extend_from_slice(&msg_type.to_ne_bytes());
-        req.extend_from_slice(&(NLM_F_REQUEST | NLM_F_DUMP).to_ne_bytes());
+        req.extend_from_slice(&flags.to_ne_bytes());
         req.extend_from_slice(&self.seq.to_ne_bytes());
         req.extend_from_slice(&0u32.to_ne_bytes());
         req.extend_from_slice(family_header);
@@ -223,7 +247,7 @@ impl Socket {
                 // The rest of the dump is still queued. Drop the socket state by opening a new socket, so the next
                 // dump does not read old messages.
                 self.buf.resize(n as usize, 0);
-                *self = Socket::open(0).map(|s| Socket {
+                *self = Socket::open_protocol(self.protocol, 0).map(|s| Socket {
                     buf: std::mem::take(&mut self.buf),
                     ..s
                 })?;
@@ -245,7 +269,7 @@ impl Socket {
                             .map(|b| i32::from_ne_bytes(b.try_into().unwrap()))
                             .unwrap_or(-libc::EIO);
                         if code == 0 {
-                            continue;
+                            return Ok(());
                         }
                         return Err(io::Error::from_raw_os_error(-code));
                     }
@@ -310,12 +334,12 @@ fn messages(mut data: &[u8]) -> io::Result<Vec<(u16, u32, &[u8])>> {
     Ok(out)
 }
 
-fn align4(n: usize) -> usize {
+pub(crate) fn align4(n: usize) -> usize {
     (n + 3) & !3
 }
 
 /// Iterate over the attributes (type, value) of `data`. The type has its flag bits removed.
-fn attrs(mut data: &[u8]) -> impl Iterator<Item = (u16, &[u8])> {
+pub(crate) fn attrs(mut data: &[u8]) -> impl Iterator<Item = (u16, &[u8])> {
     std::iter::from_fn(move || {
         if data.len() < 4 {
             return None;
@@ -331,11 +355,11 @@ fn attrs(mut data: &[u8]) -> impl Iterator<Item = (u16, &[u8])> {
     })
 }
 
-fn u32_of(v: &[u8]) -> Option<u32> {
+pub(crate) fn u32_of(v: &[u8]) -> Option<u32> {
     Some(u32::from_ne_bytes(v.get(..4)?.try_into().ok()?))
 }
 
-fn str_of(v: &[u8]) -> String {
+pub(crate) fn str_of(v: &[u8]) -> String {
     let end = v.iter().position(|&b| b == 0).unwrap_or(v.len());
     String::from_utf8_lossy(&v[..end]).into_owned()
 }

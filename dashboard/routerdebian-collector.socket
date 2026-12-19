@@ -1,0 +1,11 @@
+# Example socket of routerdebian-collector. Members of the group routerdebian-socket can connect.
+[Unit]
+Description=Socket of the privileged collector of the router dashboard
+
+[Socket]
+ListenStream=/run/routerdebian-collector.sock
+SocketMode=0660
+SocketGroup=routerdebian-socket
+
+[Install]
+WantedBy=sockets.target

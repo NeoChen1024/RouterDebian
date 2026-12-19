@@ -13,3 +13,6 @@ interval-ms = 1000
 
 # Maximum number of open HTTP connections for each address.
 max-connections = 32
+
+# Unix socket of routerdebian-collector. Without it, the page has no WireGuard section.
+# collector = "/run/routerdebian-collector.sock"

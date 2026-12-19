@@ -63,7 +63,9 @@ their versions, then use the higher source. Create that file with its first case
   `dashboard/Cargo.lock` is committed, because the dashboard is a program.
 - Install the toolchain with rustup. `rust-version` in `Cargo.toml` is the oldest version that was seen to build.
 - Format with rustfmt at 132 columns (`dashboard/rustfmt.toml`). Clippy warnings are errors.
-- The dashboard starts no other program and needs no capability. Keep both properties.
+- Neither dashboard program starts another program. `routerdebian-dashboard` needs no capability.
+  `routerdebian-collector` has CAP_NET_ADMIN only, opens no network socket and reads nothing from its connection.
+  Keep these properties.
 - Build the binary for a router with a musl target, so that it does not depend on the glibc version of the router.
 
 ## Build and verification
@@ -73,7 +75,7 @@ their versions, then use the higher source. Create that file with its first case
 | A Python file or a test | The unit tests, and `black --check` and `isort --check` on `python-src`, `tests` and `lab` |
 | The case generator (`cases.py`) | Also the check on `rd-chr` ([lab/README.md](lab/README.md#check-of-the-case-generator)) |
 | A lab script that sends cases, reads counters or compares results, or a lab firewall file | Also the run on `rd-chr` and on `rd-deb`, the comparison, and a negative control (see "Tests") |
-| A Rust file of `dashboard/` | `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` in `dashboard/`. For a change to the samples, also `lab/dashboard-check.py` on a lab router |
+| A Rust file of `dashboard/` | `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` in `dashboard/`. For a change to the samples, also `lab/dashboard-check.py` on a lab router, and `lab/wireguard-check.py` for the WireGuard section |
 | A lab build script | `sh -n`. A full build needs the removal of the lab VMs ([lab/README.md](lab/README.md#start-again)) |
 | A rule card | The evidence that its level needs |
 
