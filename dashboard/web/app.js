@@ -178,6 +178,7 @@ function percentOf(part, whole) { return whole ? (100 * part / whole).toFixed(0)
 // A grid of label and value pairs with fixed places: a value that changes does not move the other pairs.
 function pairs(items, columns) {
   const g = el("div", null, "kv kv" + columns);
+  // The label may shrink and end with an ellipsis; the value never does.
   for (const [label, value] of items) {
     const cell = el("div");
     cell.append(el("span", label, "dim"), el("span", value));
@@ -204,16 +205,16 @@ function renderSystem(s) {
   const m = y.cpu_modes_percent || {};
   const mode = (k) => (m[k] === undefined ? "–" : m[k].toFixed(1));
   cpu.append(pairs([["user", mode("user")], ["sys", mode("system")], ["softirq", mode("softirq")],
-    ["iowait", mode("iowait")], ["irq", mode("irq")], ["steal", mode("steal")]], 3));
+    ["iowait", mode("iowait")], ["irq", mode("irq")], ["steal", mode("steal")]], 2));
   tiles.push(tile("CPU", num(y.cpu_percent, 0) + " %", cpu));
   // Two values that change never share one line: the longer one would push the other.
   if (y.load) {
     const extra = el("div");
-    extra.append(pairs([["1 min", y.load[0].toFixed(2)], ["5 min", y.load[1].toFixed(2)], ["15 min", y.load[2].toFixed(2)]], 3));
+    extra.append(pairs([["5 min", y.load[1].toFixed(2)], ["15 min", y.load[2].toFixed(2)]], 2));
     extra.append(pairs([["running", y.procs_running === null ? "–" : count(y.procs_running)], ["tasks", y.procs_total === null ? "–" : count(y.procs_total)]], 2));
     tiles.push(tile("Load", y.load[0].toFixed(2), extra));
   }
-  const share = (label, used, total, unit) => tile(label, percentOf(used, total), pairs([["used", bytes(used * unit)], ["total", bytes(total * unit)]], 2));
+  const share = (label, used, total, unit) => tile(label, percentOf(used, total), pairs([["used", bytes(used * unit)], ["total", bytes(total * unit)]], 1));
   const mem = y.memory;
   if (mem.total_kib) tiles.push(share("Memory used", mem.total_kib - (mem.available_kib || 0), mem.total_kib, 1024));
   if (mem.swap_total_kib !== undefined && mem.swap_total_kib !== null) {
@@ -226,14 +227,15 @@ function renderSystem(s) {
     const [r, w] = [sum("read_bytes_per_s"), sum("write_bytes_per_s")];
     const busiest = s.disks.reduce((a, d) => ((d.busy_percent ?? -1) > (a.busy_percent ?? -1) ? d : a));
     const extra = el("div");
-    extra.append(pairs([["read", bytesPerSecond(r)], ["write", bytesPerSecond(w)]], 2));
+    extra.append(pairs([["read", bytesPerSecond(r)], ["write", bytesPerSecond(w)]], 1));
     const known = busiest.busy_percent !== null;
-    extra.append(pairs([["busiest", known ? busiest.name : "–"], ["busy", known ? busiest.busy_percent.toFixed(0) + " %" : "–"]], 2));
+    // The name is in the label at the left, the share at the right: neither can move the other.
+    extra.append(pairs([["busiest " + (known ? busiest.name : "–"), known ? busiest.busy_percent.toFixed(0) + " %" : "–"]], 1));
     tiles.push(tile("Disk I/O", r === null ? "–" : bytesPerSecond(r + w), extra));
   }
   // No main value: none of the three counts is the sum or the most important one.
   tiles.push(tile("Events per second", "", pairs([["interrupts", count(y.interrupts_per_s)], ["softirqs", count(y.softirqs_per_s)], ["context switches", count(y.context_switches_per_s)]], 1)));
-  if (y.conntrack_count !== null) tiles.push(tile("Conntrack entries", count(y.conntrack_count), y.conntrack_max ? pairs([["max", count(y.conntrack_max)], ["used", percentOf(y.conntrack_count, y.conntrack_max)]], 2) : null));
+  if (y.conntrack_count !== null) tiles.push(tile("Conntrack entries", count(y.conntrack_count), y.conntrack_max ? pairs([["max", count(y.conntrack_max)], ["used", percentOf(y.conntrack_count, y.conntrack_max)]], 1) : null));
   tiles.push(tile("Uptime", duration(y.uptime_s)));
   if (y.temperatures.length) {
     // One tile: a router can have many sensors, and the highest value is the one to watch.
