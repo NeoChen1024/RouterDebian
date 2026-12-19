@@ -59,8 +59,9 @@ their versions, then use the higher source. Create that file with its first case
 
 ## Rust
 
-- The dashboard is in `dashboard/`. `dashboard/Cargo.toml` is its dependency list. Use minimum versions and no
-  lockfile.
+- The dashboard is in `dashboard/`. `dashboard/Cargo.toml` is its dependency list, with minimum versions.
+  `dashboard/Cargo.lock` is committed, because the dashboard is a program.
+- Install the toolchain with rustup. `rust-version` in `Cargo.toml` is the oldest version that was seen to build.
 - Format with rustfmt at 132 columns (`dashboard/rustfmt.toml`). Clippy warnings are errors.
 - The dashboard starts no other program and needs no capability. Keep both properties.
 - Build the binary for a router with a musl target, so that it does not depend on the glibc version of the router.

@@ -1,5 +1,6 @@
 //! routerdebian-dashboard: a read-only web page with the live state of a Debian router.
 
+mod config;
 mod http;
 mod hub;
 mod netlink;
@@ -7,38 +8,26 @@ mod sample;
 mod system;
 
 use clap::Parser;
+use config::Args;
 use hub::Hub;
 use sample::Sampler;
-use std::net::{SocketAddr, TcpListener};
+use std::net::TcpListener;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-#[derive(Parser)]
-#[command(version, about = "Read-only web dashboard for a Debian router")]
-struct Args {
-    /// Address and port to listen on. Give the option again for more addresses.
-    #[arg(long, default_value = "127.0.0.1:8180")]
-    listen: Vec<SocketAddr>,
-    /// WAN interface whose counters go into the WAN total. Give the option again, or separate names with commas.
-    #[arg(long, value_delimiter = ',')]
-    wan: Vec<String>,
-    /// Time between two samples, in milliseconds.
-    #[arg(long, default_value_t = 1000, value_parser = clap::value_parser!(u64).range(200..=60000))]
-    interval_ms: u64,
-    /// Maximum number of open HTTP connections for each address.
-    #[arg(long, default_value_t = 32)]
-    max_connections: usize,
-    /// Take two samples, print the second one as JSON to stdout, and stop.
-    #[arg(long)]
-    once: bool,
-}
-
 fn main() -> ExitCode {
     let args = Args::parse();
-    let interval = Duration::from_millis(args.interval_ms);
-    let mut sampler = match Sampler::new(args.wan.clone()) {
+    let settings = match config::read_file(&args).and_then(|f| config::merge(&args, f)) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("configuration error: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let interval = Duration::from_millis(settings.interval_ms);
+    let mut sampler = match Sampler::new(settings.wan.clone()) {
         Ok(s) => s,
         Err(e) => {
             eprintln!("cannot open a netlink socket: {e}");
@@ -64,7 +53,7 @@ fn main() -> ExitCode {
     }
 
     let hub = Arc::new(Hub::default());
-    for addr in &args.listen {
+    for addr in &settings.listen {
         let listener = match TcpListener::bind(addr) {
             Ok(l) => l,
             Err(e) => {
@@ -73,14 +62,14 @@ fn main() -> ExitCode {
             }
         };
         eprintln!("listening on http://{addr}/");
-        let (hub, max) = (hub.clone(), args.max_connections);
+        let (hub, max) = (hub.clone(), settings.max_connections);
         thread::Builder::new()
             .name("accept".into())
             .spawn(move || http::serve(listener, hub, max))
             .expect("cannot start a thread");
     }
-    if args.wan.is_empty() {
-        eprintln!("no --wan interface: the WAN total stays zero");
+    if settings.wan.is_empty() {
+        eprintln!("no WAN interface (wan, --wan): the WAN total stays zero");
     }
 
     let mut next = Instant::now();

@@ -1,4 +1,4 @@
-# Example unit. Change the --listen and --wan options in ExecStart, or override ExecStart in a drop-in file.
+# Example unit. The settings are in /etc/routerdebian/dashboard.toml (see dashboard.toml).
 [Unit]
 Description=Read-only web dashboard of the router
 Documentation=https://github.com/NeoChen1024/RouterDebian/tree/master/dashboard
@@ -6,10 +6,12 @@ Wants=network-online.target
 After=network-online.target
 
 [Service]
-ExecStart=/usr/local/bin/routerdebian-dashboard --listen 127.0.0.1:8180 --wan ppp0
+ExecStart=/usr/local/bin/routerdebian-dashboard
 # The management address can appear after the start. The bind then fails, and systemd tries again.
 Restart=on-failure
 RestartSec=5s
+# Exit code 2 is a configuration error. A restart does not repair it.
+RestartPreventExitStatus=2
 
 DynamicUser=yes
 CapabilityBoundingSet=

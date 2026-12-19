@@ -33,29 +33,39 @@ with a full BGP table therefore makes a large dump after each route change.
 
 ## Build
 
-The build needs Rust 1.88 or later. Build a static binary with musl. It runs on Debian without a matching glibc
-version.
+Install the Rust toolchain with [rustup](https://rustup.rs/). The build needs Rust 1.88 or later and a musl target.
+The musl build is a static binary, so it runs on Debian without a matching glibc version.
 
 ```sh
 rustup target add x86_64-unknown-linux-musl
-cargo build --release --target x86_64-unknown-linux-musl
+cargo build --release --locked --target x86_64-unknown-linux-musl
 ```
+
+`Cargo.lock` is in the repository. `--locked` builds with the dependency versions of that file.
 
 For an arm64 router, use the target `aarch64-unknown-linux-musl` and a linker for that target.
 
 ## Use
 
+The program reads its settings from a TOML file, then from the command line. An option on the command line replaces
+the key of the file with the same name. If the program has no value from either, it uses the default.
+
 ```sh
-routerdebian-dashboard --listen 192.0.2.1:8180 --wan ppp0
+routerdebian-dashboard                                    # reads /etc/routerdebian/dashboard.toml, if it exists
+routerdebian-dashboard --config site.toml --wan ppp0,ppp1 # replaces "wan" of site.toml
 ```
 
-| Option | Default | Meaning |
-|---|---|---|
-| `--listen ADDR:PORT` | `127.0.0.1:8180` | Address to listen on. Give the option again for more addresses. |
-| `--wan NAME` | none | Interface for the WAN total. Give the option again, or separate the names with commas. |
-| `--interval-ms N` | 1000 | Time between two samples, from 200 to 60000 ms. |
-| `--max-connections N` | 32 | Maximum number of open connections for each address. |
-| `--once` | | Take two samples, write the second one as JSON to stdout, and stop. |
+[dashboard.toml](dashboard.toml) is an example file. An unknown key or a value of the wrong type stops the program
+with exit code 2.
+
+| Key | Option | Default | Meaning |
+|---|---|---|---|
+| | `--config PATH` | `/etc/routerdebian/dashboard.toml` | Configuration file. A file that `--config` names must exist. |
+| `listen` | `--listen ADDR:PORT` | `["127.0.0.1:8180"]` | Addresses to listen on. Give the option again for more addresses. |
+| `wan` | `--wan NAME` | `[]` | Interfaces for the WAN total. Give the option again, or separate the names with commas. |
+| `interval-ms` | `--interval-ms N` | 1000 | Time between two samples, from 200 to 60000 ms. |
+| `max-connections` | `--max-connections N` | 32 | Maximum number of open connections for each address. |
+| | `--once` | | Take two samples, write the second one as JSON to stdout, and stop. |
 
 `/snapshot.json` gives one sample as JSON.
 
@@ -71,8 +81,8 @@ names it too. This occurs after a PPPoE session starts again, because the new in
 ## Install
 
 1. Copy the binary to `/usr/local/bin/routerdebian-dashboard`.
-2. Copy [routerdebian-dashboard.service](routerdebian-dashboard.service) to `/etc/systemd/system/`.
-3. Set `--listen` and `--wan` in `ExecStart`.
+2. Copy [dashboard.toml](dashboard.toml) to `/etc/routerdebian/dashboard.toml`, and set `listen` and `wan`.
+3. Copy [routerdebian-dashboard.service](routerdebian-dashboard.service) to `/etc/systemd/system/`.
 4. Run `systemctl enable --now routerdebian-dashboard`.
 
 The unit runs the program as a dynamic user with no capability. It allows the execution of the binary only.

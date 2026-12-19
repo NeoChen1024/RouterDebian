@@ -1,0 +1,15 @@
+# Example configuration of routerdebian-dashboard. Install it as /etc/routerdebian/dashboard.toml.
+# Each key has the name of a long option. An option on the command line replaces the key.
+
+# Addresses and ports to listen on. Use an address of the management network.
+listen = ["127.0.0.1:8180"]
+
+# Interfaces whose counters go into the WAN total. Give the PPP interface of a PPPoE session, not the Ethernet or
+# VLAN interface under it.
+wan = ["ppp0"]
+
+# Time between two samples, from 200 to 60000 ms.
+interval-ms = 1000
+
+# Maximum number of open HTTP connections for each address.
+max-connections = 32
