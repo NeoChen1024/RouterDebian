@@ -26,6 +26,7 @@ struct Parts {
     wan: Wan,
     disks: Vec<DiskOut>,
     routes: Vec<RouteOut>,
+    vrrp: Vec<VrrpOut>,
     interfaces: Vec<InterfaceOut>,
     system: SystemOut,
 }
@@ -40,6 +41,7 @@ impl Parts {
                 ("wan", Section::new("dashboard", t, i, &self.wan)),
                 ("disks", Section::new("dashboard", t, i, &self.disks)),
                 ("routes", Section::new("dashboard", t, i, &self.routes)),
+                ("vrrp", Section::new("dashboard", t, i, &self.vrrp)),
                 ("interfaces", Section::new("dashboard", t, i, &self.interfaces)),
                 ("system", Section::new("dashboard", t, i, &self.system)),
             ],
@@ -94,6 +96,7 @@ pub struct InterfaceOut {
     pub index: u32,
     pub name: String,
     pub kind: Option<String>,
+    pub mac: Option<String>,
     /// Name of the lower interface, if it is in the same network namespace.
     pub parent: Option<String>,
     /// Network namespace id of the lower interface, if it is in another namespace.
@@ -275,6 +278,7 @@ impl Sampler {
 
         let names: HashMap<u32, &str> = links.iter().map(|l| (l.index, l.name.as_str())).collect();
         let name_of = |i: u32| names.get(&i).map(|s| s.to_string());
+        let vrrp = vrrp(&links, &self.addrs, name_of);
         let interfaces = pairs
             .iter()
             .map(|(l, r)| {
@@ -283,6 +287,8 @@ impl Sampler {
                     index: l.index,
                     name: l.name.clone(),
                     kind: l.kind.clone(),
+                    // Only Ethernet-like addresses: a GRE device has its IPv4 address in this attribute.
+                    mac: l.mac.as_deref().filter(|m| m.len() == 6).map(mac_string),
                     parent: if l.parent_netnsid.is_some() {
                         None
                     } else {
@@ -414,10 +420,64 @@ impl Sampler {
             wan,
             routes,
             interfaces,
+            vrrp,
             system,
         }
         .into_local(self.host.clone()))
     }
+}
+
+fn mac_string(m: &[u8]) -> String {
+    m.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(":")
+}
+
+/// A VRRP virtual router that keepalived runs with use_vmac. Its interface has the virtual router MAC address
+/// 00:00:5e:00:01:VRID (IPv4) or 00:00:5e:00:02:VRID (IPv6) of RFC 5798. keepalived puts the virtual addresses on
+/// the interface only in the MASTER state (lab, keepalived on Debian 13: an instance in BACKUP had no address, and
+/// the instances in MASTER had their addresses).
+#[derive(Serialize, Debug, PartialEq)]
+pub struct VrrpOut {
+    pub interface: String,
+    pub parent: Option<String>,
+    pub family: u8,
+    pub vrid: u8,
+    /// True if the interface has an address of global scope: the MASTER state. False means BACKUP or FAULT.
+    pub master: bool,
+    pub up: bool,
+    pub addresses: Vec<String>,
+}
+
+pub fn vrrp(links: &[Link], addrs: &[Addr], name_of: impl Fn(u32) -> Option<String>) -> Vec<VrrpOut> {
+    const RT_SCOPE_UNIVERSE: u8 = 0;
+    links
+        .iter()
+        .filter_map(|l| {
+            let m = l.mac.as_deref()?;
+            let family = match m {
+                [0x00, 0x00, 0x5e, 0x00, 0x01, _] => 4,
+                [0x00, 0x00, 0x5e, 0x00, 0x02, _] => 6,
+                _ => return None,
+            };
+            let addresses: Vec<String> = addrs
+                .iter()
+                .filter(|a| a.index == l.index && a.scope == RT_SCOPE_UNIVERSE)
+                .map(|a| format!("{}/{}", a.addr, a.prefix))
+                .collect();
+            Some(VrrpOut {
+                interface: l.name.clone(),
+                parent: if l.parent_netnsid.is_some() {
+                    None
+                } else {
+                    l.parent.and_then(&name_of)
+                },
+                family,
+                vrid: m[5],
+                master: !addresses.is_empty(),
+                up: l.up && l.lower_up,
+                addresses,
+            })
+        })
+        .collect()
 }
 
 fn hostname() -> Option<String> {
@@ -427,6 +487,35 @@ fn hostname() -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vrrp_master_has_a_global_address_and_backup_has_none() {
+        let mut m = link("vrrp1", 0, 0);
+        m.index = 5;
+        m.mac = Some(vec![0, 0, 0x5e, 0, 1, 10]);
+        let mut b = link("vrrp2", 0, 0);
+        b.index = 6;
+        b.mac = Some(vec![0, 0, 0x5e, 0, 2, 11]);
+        let mut other = link("eth0", 0, 0);
+        other.mac = Some(vec![0x02, 0, 0x5e, 0, 1, 10]);
+        let addr = |index, a: &str, scope| Addr {
+            index,
+            addr: a.parse().unwrap(),
+            prefix: 32,
+            peer: None,
+            scope,
+            deprecated: false,
+            tentative: false,
+            dad_failed: false,
+        };
+        // vrrp2 has only a link-local address (scope 253): not a virtual address.
+        let addrs = [addr(5, "192.0.2.1", 0), addr(6, "fe80::1", 253)];
+        let v = vrrp(&[m, b, other], &addrs, |_| None);
+        assert_eq!(v.len(), 2);
+        assert_eq!((v[0].family, v[0].vrid, v[0].master), (4, 10, true));
+        assert_eq!(v[0].addresses, vec!["192.0.2.1/32"]);
+        assert_eq!((v[1].family, v[1].vrid, v[1].master), (6, 11, false));
+    }
 
     fn link(name: &str, rx: u64, tx: u64) -> Link {
         Link {
@@ -439,6 +528,7 @@ mod tests {
             up: true,
             lower_up: true,
             oper: "up",
+            mac: None,
             counters: Some(Counters {
                 rx_bytes: rx,
                 tx_bytes: tx,

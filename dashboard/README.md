@@ -11,6 +11,7 @@ the project: the skill does not install it.
 | Default routes | The IPv4 and IPv6 default routes of all routing tables, with their next hops | rtnetlink route dump |
 | System | CPU use (total and per CPU), load average (1, 5 and 15 min), interrupts, softirqs and context switches per second, memory, conntrack entries, uptime, temperatures | `/proc`, `/sys/class/hwmon`, `/sys/class/thermal` |
 | Disks | Read and write bytes per second, reads and writes per second, and busy time of each whole block device (no partitions, loop or RAM devices) | `/proc/diskstats`, `/sys/block` |
+| VRRP | Each keepalived instance with `use_vmac`: VRID, family, MASTER or not, virtual addresses | rtnetlink link and address dumps |
 | Interfaces | State, rates, packet rates, errors, drops and addresses of each interface | rtnetlink link and address dumps |
 
 The page hides interfaces that are down, but it always shows the WAN interfaces. A check box shows all interfaces.
@@ -36,6 +37,17 @@ shows the namespace id instead of a name.
 The route dump contains all routes of all tables, because the kernel cannot filter a dump by prefix length. A router
 with a full BGP table therefore makes a large dump after each route change.
 
+### VRRP
+
+The program finds a VRRP instance by the virtual router MAC address of its interface: `00:00:5e:00:01:VRID` (IPv4)
+or `00:00:5e:00:02:VRID` (IPv6), from RFC 5798. keepalived uses these addresses only with `use_vmac`. An instance
+without `use_vmac` is not on the page.
+
+keepalived puts the virtual addresses on the interface only in the MASTER state (lab, keepalived on Debian 13). The
+page therefore shows MASTER if the interface has an address of global scope. Otherwise it shows "BACKUP or FAULT":
+the kernel state does not tell these two apart. The column of the interface state shows FAULT that a link failure
+causes.
+
 ## Snapshot format
 
 `/events` and `/snapshot.json` send one JSON document for each sample:
@@ -45,7 +57,7 @@ with a full BGP table therefore makes a large dump after each route change.
 ```
 
 - `v` is the version of the envelope. A new section or a new field in a section does not change it.
-- `sections` has one entry for each section: `wan`, `routes`, `interfaces`, `system` and `disks`.
+- `sections` has one entry for each section: `wan`, `routes`, `vrrp`, `interfaces`, `system` and `disks`.
 - `source` tells which program made the section. `interval_ms` is the time since the previous sample of the
   section, or null if the section has no rates in this sample.
 - The program copies the `data` of a section unchanged. A reader ignores sections and fields that it does not know.

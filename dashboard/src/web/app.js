@@ -174,6 +174,24 @@ function renderInterfaces(s) {
   tb.replaceChildren(...rows);
 }
 
+function renderVrrp(s) {
+  const rows = s.vrrp.map((r) => {
+    const tr = el("tr");
+    tr.append(el("td", r.interface), el("td", r.parent || "", "dim"), el("td", "IPv" + r.family), el("td", String(r.vrid)));
+    const state = r.master ? el("td", "MASTER", "up") : el("td", "BACKUP or FAULT", "other");
+    tr.append(state, el("td", r.addresses.join("  "), "addrs"));
+    return tr;
+  });
+  if (!rows.length) {
+    const tr = el("tr");
+    const td = el("td", "No VRRP interface (keepalived use_vmac).", "dim");
+    td.colSpan = 6;
+    tr.append(td);
+    rows.push(tr);
+  }
+  $("vrrp").tBodies[0].replaceChildren(...rows);
+}
+
 function renderDisks(s) {
   const rows = s.disks.map((d) => {
     const tr = el("tr");
@@ -196,6 +214,7 @@ function render(s) {
   last = v;
   if (v.wan) renderWan(v);
   if (v.routes) renderRoutes(v);
+  if (v.vrrp) renderVrrp(v);
   if (v.system) renderSystem(v);
   if (v.disks) renderDisks(v);
   if (v.wan && v.interfaces) renderInterfaces(v);

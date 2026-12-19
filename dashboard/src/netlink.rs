@@ -21,6 +21,7 @@ const RTM_NEWADDR: u16 = 20;
 const RTM_GETROUTE: u16 = 26;
 const RTM_NEWROUTE: u16 = 24;
 
+const IFLA_ADDRESS: u16 = 1;
 const IFLA_IFNAME: u16 = 3;
 const IFLA_MTU: u16 = 4;
 const IFLA_LINK: u16 = 5;
@@ -74,6 +75,8 @@ pub struct Link {
     pub index: u32,
     pub name: String,
     pub kind: Option<String>,
+    /// Link-layer address. Interfaces without one (PPP, WireGuard) have none.
+    pub mac: Option<Vec<u8>>,
     /// Index of the lower interface. If `parent_netnsid` is set, the index is in another network namespace.
     pub parent: Option<u32>,
     pub parent_netnsid: Option<i32>,
@@ -366,6 +369,7 @@ pub(crate) fn parse_link(p: &[u8]) -> Option<Link> {
         index,
         name: String::new(),
         kind: None,
+        mac: None,
         parent: None,
         parent_netnsid: None,
         mtu: None,
@@ -377,6 +381,7 @@ pub(crate) fn parse_link(p: &[u8]) -> Option<Link> {
     for (t, v) in attrs(p.get(16..)?) {
         match t {
             IFLA_IFNAME => link.name = str_of(v),
+            IFLA_ADDRESS if !v.is_empty() => link.mac = Some(v.to_vec()),
             IFLA_MTU => link.mtu = u32_of(v),
             IFLA_LINK_NETNSID => link.parent_netnsid = u32_of(v).map(|n| n as i32),
             IFLA_LINK => link.parent = u32_of(v).filter(|&i| i != index && i != 0),

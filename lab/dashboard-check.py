@@ -42,6 +42,9 @@ def compare_links(dash, links, tolerance):
         for flag, key in (("UP", "up"), ("LOWER_UP", "lower_up")):
             if o[key] != (flag in t["flags"]):
                 errors.append(f"{name}: {key} {o[key]} != {flag in t['flags']}")
+        expected_mac = t.get("address") if t.get("link_type") in ("ether", "loopback") else None
+        if o["mac"] != expected_mac:
+            errors.append(f"{name}: mac {o['mac']} != {expected_mac}")
         if o["mtu"] != t.get("mtu"):
             errors.append(f"{name}: mtu {o['mtu']} != {t.get('mtu')}")
         if o["parent"] != t.get("link"):
@@ -96,6 +99,28 @@ def compare_routes(dash, routes):
     ]
 
 
+def compare_vrrp(dash, links, addrs):
+    """The VRRP list must hold each interface with a virtual router MAC, with its global addresses."""
+    errors = []
+    global_addrs = {
+        a["ifname"]: sorted(f"{x['local']}/{x['prefixlen']}" for x in a.get("addr_info", []) if x.get("scope") == "global")
+        for a in addrs
+    }
+    expected = {}
+    for link in links:
+        mac = link.get("address", "")
+        if mac.startswith(("00:00:5e:00:01:", "00:00:5e:00:02:")):
+            expected[link["ifname"]] = (int(mac[-2:], 16), global_addrs.get(link["ifname"], []))
+    ours = {v["interface"]: (v["vrid"], sorted(v["addresses"])) for v in dash["vrrp"]}
+    for name in sorted(set(ours) | set(expected)):
+        if ours.get(name) != expected.get(name):
+            errors.append(f"vrrp {name}: {ours.get(name)} != {expected.get(name)}")
+    for v in dash["vrrp"]:
+        if v["master"] != bool(v["addresses"]):
+            errors.append(f"vrrp {v['interface']}: master {v['master']} with {len(v['addresses'])} addresses")
+    return errors
+
+
 @click.command()
 @click.argument("dash", type=click.Path(exists=True, dir_okay=False))
 @click.argument("link", type=click.Path(exists=True, dir_okay=False))
@@ -110,6 +135,7 @@ def main(dash, link, addr, route4, route6, tolerance) -> None:
     errors = compare_links(d, load(link), tolerance)
     errors += compare_addrs(d, load(addr))
     errors += compare_routes(d, [(4, load(route4)), (6, load(route6))])
+    errors += compare_vrrp(d, load(link), load(addr))
     for e in errors:
         click.echo(e)
     n_addrs = sum(len(i["addrs"]) for i in d["interfaces"])
