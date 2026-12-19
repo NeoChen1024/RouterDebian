@@ -2,6 +2,7 @@
 name = "routerdebian-dashboard"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.88"
 license = "MIT"
 description = "Read-only web dashboard for a Debian router"
 repository = "https://github.com/NeoChen1024/RouterDebian"

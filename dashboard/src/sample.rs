@@ -68,7 +68,10 @@ pub struct InterfaceOut {
     pub index: u32,
     pub name: String,
     pub kind: Option<String>,
+    /// Name of the lower interface, if it is in the same network namespace.
     pub parent: Option<String>,
+    /// Network namespace id of the lower interface, if it is in another namespace.
+    pub parent_netnsid: Option<i32>,
     pub mtu: Option<u32>,
     pub up: bool,
     pub lower_up: bool,
@@ -226,7 +229,12 @@ impl Sampler {
                     index: l.index,
                     name: l.name.clone(),
                     kind: l.kind.clone(),
-                    parent: l.parent.and_then(name_of),
+                    parent: if l.parent_netnsid.is_some() {
+                        None
+                    } else {
+                        l.parent.and_then(name_of)
+                    },
+                    parent_netnsid: l.parent_netnsid,
                     mtu: l.mtu,
                     up: l.up,
                     lower_up: l.lower_up,
@@ -335,6 +343,7 @@ mod tests {
             name: name.into(),
             kind: None,
             parent: None,
+            parent_netnsid: None,
             mtu: None,
             up: true,
             lower_up: true,

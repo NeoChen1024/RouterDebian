@@ -153,7 +153,7 @@ function renderInterfaces(s) {
   for (const i of s.interfaces) {
     if (!showDown && !wan.has(i.name) && (!i.up || !i.lower_up)) continue;
     const tr = el("tr", null, wan.has(i.name) ? "wanrow" : "");
-    tr.append(el("td", i.name + (i.parent ? " @" + i.parent : "")), el("td", i.kind || "", "dim"), stateCell(i));
+    tr.append(el("td", i.name + (i.parent ? " @" + i.parent : i.parent_netnsid !== null ? " @netns " + i.parent_netnsid : "")), el("td", i.kind || "", "dim"), stateCell(i));
     tr.append(el("td", bits(i.rx_bps), "num"), el("td", bits(i.tx_bps), "num"));
     tr.append(el("td", num(i.rx_pps, 0), "num"), el("td", num(i.tx_pps, 0), "num"));
     const err = (i.rx_errors ?? 0) + (i.tx_errors ?? 0), drop = (i.rx_dropped ?? 0) + (i.tx_dropped ?? 0);

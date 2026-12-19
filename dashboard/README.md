@@ -13,11 +13,14 @@ the project: the skill does not install it.
 | Interfaces | State, rates, packet rates, errors, drops and addresses of each interface | rtnetlink link and address dumps |
 
 The page hides interfaces that are down, but it always shows the WAN interfaces. A check box shows all interfaces.
+If the lower interface of an interface is in another network namespace (for example a veth of a container), the page
+shows the namespace id instead of a name.
 
 ## Design
 
 - The program starts no other program. It reads the kernel through rtnetlink sockets, `/proc` and `/sys`.
-- The program needs no capability. The rtnetlink dumps of links, addresses and routes are open to all users.
+- The program needs no capability. A user with no capability can read the rtnetlink dumps of links, addresses and
+  routes (lab, Debian 13, Linux 6.12.122+deb13-amd64).
 - One thread takes the samples. All connections receive the same sample through Server-Sent Events (`/events`).
 - If no connection waits for samples, the sampling thread stops. It starts again at the next connection.
 - The program reads the link counters at each sample. It reads the addresses and the routes again only after a
@@ -30,7 +33,8 @@ with a full BGP table therefore makes a large dump after each route change.
 
 ## Build
 
-Build a static binary with musl. It runs on Debian without a matching glibc version.
+The build needs Rust 1.88 or later. Build a static binary with musl. It runs on Debian without a matching glibc
+version.
 
 ```sh
 rustup target add x86_64-unknown-linux-musl

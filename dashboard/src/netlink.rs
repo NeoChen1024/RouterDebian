@@ -27,6 +27,7 @@ const IFLA_LINK: u16 = 5;
 const IFLA_OPERSTATE: u16 = 16;
 const IFLA_LINKINFO: u16 = 18;
 const IFLA_STATS64: u16 = 23;
+const IFLA_LINK_NETNSID: u16 = 37;
 const IFLA_INFO_KIND: u16 = 1;
 
 const IFA_ADDRESS: u16 = 1;
@@ -53,7 +54,7 @@ const IFF_LOWER_UP: u32 = 0x10000;
 const AF_INET: u8 = 2;
 const AF_INET6: u8 = 10;
 
-/// The kernel limits a dump message to about one page, but a large receive buffer costs nothing when it is idle.
+/// First size of the receive buffer. If a datagram is larger, the dump fails once and the buffer grows to its size.
 const RECV_BUF: usize = 64 * 1024;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -73,7 +74,9 @@ pub struct Link {
     pub index: u32,
     pub name: String,
     pub kind: Option<String>,
+    /// Index of the lower interface. If `parent_netnsid` is set, the index is in another network namespace.
     pub parent: Option<u32>,
+    pub parent_netnsid: Option<i32>,
     pub mtu: Option<u32>,
     pub up: bool,
     pub lower_up: bool,
@@ -197,14 +200,34 @@ impl Socket {
             return Err(io::Error::last_os_error());
         }
         loop {
-            // SAFETY: the buffer is valid for its length.
-            let n = unsafe { libc::recv(self.fd.as_raw_fd(), self.buf.as_mut_ptr().cast(), self.buf.len(), 0) };
+            // SAFETY: the buffer is valid for its length. With MSG_TRUNC the result is the full datagram length.
+            let n = unsafe {
+                libc::recv(
+                    self.fd.as_raw_fd(),
+                    self.buf.as_mut_ptr().cast(),
+                    self.buf.len(),
+                    libc::MSG_TRUNC,
+                )
+            };
             if n < 0 {
                 let e = io::Error::last_os_error();
                 if e.raw_os_error() == Some(libc::EINTR) {
                     continue;
                 }
                 return Err(e);
+            }
+            if n as usize > self.buf.len() {
+                // The rest of the dump is still queued. Drop the socket state by opening a new socket, so the next
+                // dump does not read old messages.
+                self.buf.resize(n as usize, 0);
+                *self = Socket::open(0).map(|s| Socket {
+                    buf: std::mem::take(&mut self.buf),
+                    ..s
+                })?;
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "netlink datagram larger than the buffer",
+                ));
             }
             let data = &self.buf[..n as usize];
             for (t, seq, payload) in messages(data)? {
@@ -253,8 +276,8 @@ impl Socket {
         Ok(out)
     }
 
-    /// Dump the routes of all tables and keep the IPv4 and IPv6 default routes. The kernel cannot filter a dump by
-    /// prefix length, so the cost grows with the size of the routing tables.
+    /// Dump the routes of all tables and keep the IPv4 and IPv6 default routes. The dump contains all routes, so
+    /// its cost grows with the size of the routing tables.
     pub fn default_routes(&mut self) -> io::Result<Vec<DefaultRoute>> {
         let mut out = Vec::new();
         self.dump(RTM_GETROUTE, &[0u8; 12], |t, p| {
@@ -344,6 +367,7 @@ pub(crate) fn parse_link(p: &[u8]) -> Option<Link> {
         name: String::new(),
         kind: None,
         parent: None,
+        parent_netnsid: None,
         mtu: None,
         up: flags & IFF_UP != 0,
         lower_up: flags & IFF_LOWER_UP != 0,
@@ -354,6 +378,7 @@ pub(crate) fn parse_link(p: &[u8]) -> Option<Link> {
         match t {
             IFLA_IFNAME => link.name = str_of(v),
             IFLA_MTU => link.mtu = u32_of(v),
+            IFLA_LINK_NETNSID => link.parent_netnsid = u32_of(v).map(|n| n as i32),
             IFLA_LINK => link.parent = u32_of(v).filter(|&i| i != index && i != 0),
             IFLA_OPERSTATE => link.oper = oper_name(*v.first()?),
             IFLA_LINKINFO => {
@@ -538,6 +563,17 @@ mod tests {
                 gateway: Some("192.0.2.1".parse().unwrap())
             }]
         );
+    }
+
+    #[test]
+    fn lower_interface_in_another_namespace_is_marked() {
+        let mut p = vec![0u8; 16];
+        p[4..8].copy_from_slice(&9u32.to_ne_bytes());
+        p.extend(attr(IFLA_IFNAME, b"veth0\0"));
+        p.extend(attr(IFLA_LINK, &2u32.to_ne_bytes()));
+        p.extend(attr(IFLA_LINK_NETNSID, &0i32.to_ne_bytes()));
+        let l = parse_link(&p).unwrap();
+        assert_eq!((l.parent, l.parent_netnsid), (Some(2), Some(0)));
     }
 
     #[test]

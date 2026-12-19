@@ -18,7 +18,8 @@ pub fn cpu_times(stat: &str) -> Vec<CpuTimes> {
         if !f.next().is_some_and(|n| n.starts_with("cpu")) {
             break;
         }
-        // user nice system idle iowait irq softirq steal; guest and guest_nice are already in user and nice.
+        // user nice system idle iowait irq softirq steal. The sum leaves out guest and guest_nice, because the kernel
+        // also counts them in user and nice (lab, Linux 6.18: a busy guest vCPU raised user by the same ticks).
         let v: Vec<u64> = f.take(8).map(|x| x.parse().unwrap_or(0)).collect();
         if v.len() < 5 {
             continue;

@@ -46,6 +46,8 @@ def compare_links(dash, links, tolerance):
             errors.append(f"{name}: mtu {o['mtu']} != {t.get('mtu')}")
         if o["parent"] != t.get("link"):
             errors.append(f"{name}: parent {o['parent']} != {t.get('link')}")
+        if o["parent_netnsid"] != t.get("link_netnsid"):
+            errors.append(f"{name}: parent_netnsid {o['parent_netnsid']} != {t.get('link_netnsid')}")
         stats = t.get("stats64")
         for direction, key in COUNTERS:
             mine = o[f"{direction}_{key}"]
