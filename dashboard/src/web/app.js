@@ -22,6 +22,13 @@ function bits(v) {
   return v.toFixed(v < 10 && i > 0 ? 2 : v < 100 && i > 0 ? 1 : 0) + " " + u[i];
 }
 
+function packets(v) {
+  if (v === null || v === undefined) return "–";
+  if (v >= 1e6) return (v / 1e6).toFixed(2) + " Mpps";
+  if (v >= 1e3) return (v / 1e3).toFixed(1) + " kpps";
+  return Math.round(v) + " pps";
+}
+
 function bytes(v) {
   if (v === null || v === undefined) return "–";
   const u = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
@@ -78,6 +85,8 @@ function renderWan(s) {
   const rated = s.interval_ms !== null;
   $("wan-rx").textContent = rated ? bits(w.rx_bps) : "–";
   $("wan-tx").textContent = rated ? bits(w.tx_bps) : "–";
+  $("wan-rx-pps").textContent = rated ? packets(w.rx_pps) : "–";
+  $("wan-tx-pps").textContent = rated ? packets(w.tx_pps) : "–";
   if (rated) {
     history.push({ rx: w.rx_bps, tx: w.tx_bps });
     if (history.length > HISTORY) history.shift();

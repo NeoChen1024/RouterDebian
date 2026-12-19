@@ -58,6 +58,8 @@ pub struct Wan {
     pub no_rate: Vec<String>,
     pub rx_bps: f64,
     pub tx_bps: f64,
+    pub rx_pps: f64,
+    pub tx_pps: f64,
     pub rx_bytes: u64,
     pub tx_bytes: u64,
 }
@@ -187,6 +189,8 @@ pub fn wan(config: &[String], links: &[(&Link, Option<&Rate>)]) -> Wan {
             Some(r) => {
                 w.rx_bps += r.rx_bps;
                 w.tx_bps += r.tx_bps;
+                w.rx_pps += r.rx_pps;
+                w.tx_pps += r.tx_pps;
             }
             None => w.no_rate.push(name.clone()),
         }
@@ -556,6 +560,21 @@ mod tests {
         assert_eq!(r.rx_bps, 40000.0);
         assert_eq!(r.tx_bps, 8000.0);
         assert_eq!(r.rx_pps, 10.0);
+    }
+
+    #[test]
+    fn wan_sums_bit_and_packet_rates_of_all_interfaces() {
+        let (a, b) = (link("ppp0", 0, 0), link("ppp1", 0, 0));
+        let r = |bps: f64, pps: f64| Rate {
+            rx_bps: bps,
+            tx_bps: bps / 2.0,
+            rx_pps: pps,
+            tx_pps: pps / 4.0,
+        };
+        let (ra, rb) = (r(1000.0, 100.0), r(3000.0, 20.0));
+        let w = wan(&["ppp0".into(), "ppp1".into()], &[(&a, Some(&ra)), (&b, Some(&rb))]);
+        assert_eq!((w.rx_bps, w.tx_bps), (4000.0, 2000.0));
+        assert_eq!((w.rx_pps, w.tx_pps), (120.0, 30.0));
     }
 
     #[test]
