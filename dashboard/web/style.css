@@ -13,6 +13,16 @@ header { display: flex; align-items: baseline; gap: 1em; padding: 12px 20px; bor
 h1 { font-size: 18px; margin: 0; }
 h2 { font-size: 15px; margin: 0 0 8px; display: flex; gap: 1em; align-items: baseline; }
 main { padding: 16px 20px; display: grid; gap: 20px; max-width: 1400px; }
+/* Below the breakpoint, the two columns are not boxes, and the sections are in one column in this order. */
+.col { display: contents; }
+#wan-box { order: 1; } #system-box { order: 2; } #interfaces-box { order: 3; } #vrrp-box { order: 4; } #wireguard-box { order: 5; }
+#frr-box { order: 6; } #nft-box { order: 7; } #routes-box { order: 8; } #disks-box { order: 9; }
+/* The first column must hold the widest table at its smallest width (about 1150 px), and the second column must hold
+   two system tiles (2 x 230 px). */
+@media (min-width: 1760px) {
+  main { max-width: none; grid-template-columns: minmax(0, 1fr) 510px; align-items: start; }
+  .col { display: grid; gap: 20px; align-content: start; min-width: 0; }
+}
 section { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; overflow-x: auto; }
 .status { color: var(--muted); font-size: 12px; }
 .status.bad { color: var(--bad); }
@@ -45,6 +55,9 @@ td.addrs { white-space: normal; font-family: ui-monospace, monospace; font-size:
 .sensors { font-size: 12px; color: var(--muted); margin-top: 4px; }
 .sensors summary { cursor: pointer; }
 .rate .pps { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+/* The FRR tables are side by side when the line is wide enough. */
+#frr { display: flex; flex-wrap: wrap; column-gap: 24px; align-items: flex-start; }
+#frr > p { flex-basis: 100%; }
 #frr h3 { font-size: 13px; color: var(--muted); font-weight: 500; margin: 12px 0 4px; }
 .tile .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
 /* Tile text never wraps: a value that changes length must not move the lines below it. */

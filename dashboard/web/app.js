@@ -320,10 +320,10 @@ function stateClass(state, good) {
   return good.some((g) => state === g || state.startsWith(g + "/")) ? "up" : "other";
 }
 
-// One table: a title, the column names, and rows of cells. A cell is text, or [text, class].
+// One table in a block: a title, the column names, and rows of cells. A cell is text, or [text, class].
 function smallTable(title, columns, rows) {
-  const frag = document.createDocumentFragment();
-  frag.append(el("h3", title + " (" + rows.length + ")"));
+  const part = el("div", "", "frr-part");
+  part.append(el("h3", title + " (" + rows.length + ")"));
   const table = el("table");
   table.dataset.key = "frr-" + title;
   const head = el("tr");
@@ -338,8 +338,8 @@ function smallTable(title, columns, rows) {
     tbody.append(tr);
   }
   table.append(thead, tbody);
-  frag.append(table);
-  return frag;
+  part.append(table);
+  return part;
 }
 
 function renderFrr(v) {
