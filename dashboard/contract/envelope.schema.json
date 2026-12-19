@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Snapshot envelope, version 1",
+  "description": "One document of /events and /snapshot.json. A reader ignores members and sections that it does not know.",
+  "type": "object",
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "host": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "time_ms": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "collector": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "connected": {
+              "type": "boolean"
+            },
+            "error": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "connected",
+            "error"
+          ]
+        }
+      ]
+    },
+    "sections": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z0-9_-]{1,32}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "enum": [
+              "dashboard",
+              "collector"
+            ]
+          },
+          "schema": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "time_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "interval_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "data": {}
+        },
+        "required": [
+          "data",
+          "interval_ms",
+          "schema",
+          "source",
+          "time_ms"
+        ]
+      }
+    }
+  },
+  "required": [
+    "collector",
+    "host",
+    "sections",
+    "time_ms",
+    "v"
+  ]
+}

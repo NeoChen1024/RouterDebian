@@ -1,0 +1,216 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Section interfaces, schema 1",
+  "description": "Interfaces with state, counters, rates (bit/s, packets/s) and addresses. parent_netnsid is set when the lower interface is in another network namespace.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "properties": {
+      "index": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "name": {
+        "type": "string"
+      },
+      "kind": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "mac": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "parent": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "parent_netnsid": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "mtu": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "up": {
+        "type": "boolean"
+      },
+      "lower_up": {
+        "type": "boolean"
+      },
+      "oper": {
+        "enum": [
+          "unknown",
+          "notpresent",
+          "down",
+          "lowerlayerdown",
+          "testing",
+          "dormant",
+          "up"
+        ]
+      },
+      "rx_bytes": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "tx_bytes": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "rx_packets": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "tx_packets": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "rx_errors": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "tx_errors": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "rx_dropped": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "tx_dropped": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "rx_bps": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "tx_bps": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "rx_pps": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "tx_pps": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "addrs": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "addr": {
+              "type": "string"
+            },
+            "prefix": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 128
+            },
+            "peer": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "scope": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "deprecated": {
+              "type": "boolean"
+            },
+            "tentative": {
+              "type": "boolean"
+            },
+            "dad_failed": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "addr",
+            "dad_failed",
+            "deprecated",
+            "peer",
+            "prefix",
+            "scope",
+            "tentative"
+          ]
+        }
+      }
+    },
+    "required": [
+      "addrs",
+      "index",
+      "kind",
+      "lower_up",
+      "mac",
+      "mtu",
+      "name",
+      "oper",
+      "parent",
+      "parent_netnsid",
+      "rx_bps",
+      "rx_bytes",
+      "rx_dropped",
+      "rx_errors",
+      "rx_packets",
+      "rx_pps",
+      "tx_bps",
+      "tx_bytes",
+      "tx_dropped",
+      "tx_errors",
+      "tx_packets",
+      "tx_pps",
+      "up"
+    ]
+  }
+}

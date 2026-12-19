@@ -36,6 +36,17 @@ const WGALLOWEDIP_A_CIDR_MASK: u16 = 3;
 const AF_INET: u16 = 2;
 const AF_INET6: u16 = 10;
 
+/// Version of the data of the "wireguard" section (contract/sections/wireguard.schema.json).
+pub const SCHEMA: u32 = 1;
+
+/// Data of the "wireguard" section.
+#[derive(Serialize, Debug)]
+pub struct WireGuardSection {
+    pub devices: Vec<Device>,
+    /// Why the section is empty or partial, for example a missing capability.
+    pub error: Option<String>,
+}
+
 #[derive(Serialize, Debug, Default, PartialEq, Clone)]
 pub struct Device {
     pub name: String,

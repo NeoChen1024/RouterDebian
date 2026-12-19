@@ -1,0 +1,233 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Section frr, schema 1",
+  "description": "FRR neighbors (collector). States are the text of FRR. errors lists daemons that did not answer.",
+  "type": "object",
+  "properties": {
+    "bgp": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "family": {
+            "type": "string"
+          },
+          "peer": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hostname": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "remote_as": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "state": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "uptime_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "prefixes_received": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "prefixes_sent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          }
+        },
+        "required": [
+          "description",
+          "family",
+          "hostname",
+          "peer",
+          "prefixes_received",
+          "prefixes_sent",
+          "remote_as",
+          "state",
+          "uptime_ms"
+        ]
+      }
+    },
+    "ospf": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "router_id": {
+            "type": "string"
+          },
+          "state": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "interface": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "uptime_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          }
+        },
+        "required": [
+          "address",
+          "interface",
+          "router_id",
+          "state",
+          "uptime_ms"
+        ]
+      }
+    },
+    "ospf6": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "router_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "interface": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "duration": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "duration",
+          "interface",
+          "router_id",
+          "state"
+        ]
+      }
+    },
+    "bfd": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "peer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "local": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "interface": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "vrf": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "uptime_s": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "diagnostic": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "diagnostic",
+          "interface",
+          "local",
+          "peer",
+          "status",
+          "uptime_s",
+          "vrf"
+        ]
+      }
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "bfd",
+    "bgp",
+    "errors",
+    "ospf",
+    "ospf6"
+  ]
+}

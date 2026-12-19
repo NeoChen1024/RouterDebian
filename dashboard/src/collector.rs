@@ -27,6 +27,7 @@ const IDLE_CHECK: Duration = Duration::from_secs(1);
 pub struct LineOut<'a> {
     pub v: u32,
     pub section: &'a str,
+    pub schema: u32,
     pub time_ms: u64,
     pub interval_ms: Option<f64>,
     pub data: &'a RawValue,
@@ -36,17 +37,25 @@ pub struct LineOut<'a> {
 struct LineIn {
     v: u32,
     section: String,
+    /// Absent in lines of an older collector: version 1.
+    #[serde(default = "first_schema")]
+    schema: u32,
     time_ms: u64,
     interval_ms: Option<f64>,
     data: Box<RawValue>,
 }
 
 /// Make one line, with its newline. serde_json escapes a newline in a string, so the line has no other newline.
-pub fn line<T: Serialize>(section: &str, time_ms: u64, interval_ms: Option<f64>, data: &T) -> String {
+fn first_schema() -> u32 {
+    1
+}
+
+pub fn line<T: Serialize>(section: &str, schema: u32, time_ms: u64, interval_ms: Option<f64>, data: &T) -> String {
     let data = serde_json::value::to_raw_value(data).expect("a section always serializes");
     let mut s = serde_json::to_string(&LineOut {
         v: LINE_VERSION,
         section,
+        schema,
         time_ms,
         interval_ms,
         data: &data,
@@ -86,6 +95,7 @@ impl Collected {
             return Err(format!("bad section name from the collector: {:?}", l.section));
         }
         let section = Section {
+            schema: l.schema,
             source: "collector",
             time_ms: l.time_ms,
             interval_ms: l.interval_ms,
@@ -153,7 +163,7 @@ mod tests {
         struct D {
             text: &'static str,
         }
-        let text = line("wireguard", 5, Some(1000.0), &D { text: "a\nb" });
+        let text = line("wireguard", 1, 5, Some(1000.0), &D { text: "a\nb" });
         assert_eq!(text.matches('\n').count(), 1, "only the final newline");
         let mut c = Collected::default();
         c.accept(text.trim_end()).unwrap();

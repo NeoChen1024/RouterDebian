@@ -92,7 +92,14 @@ async fn route(req: Request<Incoming>, hub: &Hub, web: &Arc<Web>, connections_fu
         return secure(r);
     }
     secure(match req.uri().path() {
-        "/snapshot.json" => snapshot(hub).await,
+        "/snapshot.json" => match next_sample(hub).await {
+            Some(json) => full(StatusCode::OK, "application/json", json),
+            None => full(StatusCode::SERVICE_UNAVAILABLE, "text/plain", "no sample\n"),
+        },
+        "/contract.json" => match next_sample(hub).await.as_deref().and_then(contract) {
+            Some(json) => full(StatusCode::OK, "application/json", json),
+            None => full(StatusCode::SERVICE_UNAVAILABLE, "text/plain", "no sample\n"),
+        },
         "/events" => events(hub),
         path => {
             let (web, path) = (web.clone(), path.to_owned());
@@ -104,19 +111,29 @@ async fn route(req: Request<Incoming>, hub: &Hub, web: &Arc<Web>, connections_fu
     })
 }
 
-async fn snapshot(hub: &Hub) -> Response<Body> {
+/// The JSON of the next sample. After an idle period it waits for the second sample, which has rates.
+async fn next_sample(hub: &Hub) -> Option<Bytes> {
     let (mut rx, mut seen, idle) = hub.join();
     let wait = async {
         if idle {
-            // The first sample after an idle period has no rates.
             seen = hub::next(&mut rx, seen).await?.seq;
         }
         hub::next(&mut rx, seen).await
     };
-    match timeout(SNAPSHOT_WAIT, wait).await {
-        Ok(Some(p)) => full(StatusCode::OK, "application/json", p.json.clone()),
-        _ => full(StatusCode::SERVICE_UNAVAILABLE, "text/plain", "no sample\n"),
+    timeout(SNAPSHOT_WAIT, wait).await.ok().flatten().map(|p| p.json.clone())
+}
+
+/// The sections of a snapshot with their source and schema version (contract/README.md).
+pub fn contract(snapshot: &[u8]) -> Option<String> {
+    let s: serde_json::Value = serde_json::from_slice(snapshot).ok()?;
+    let mut sections = serde_json::Map::new();
+    for (name, section) in s.get("sections")?.as_object()? {
+        sections.insert(
+            name.clone(),
+            serde_json::json!({"source": section.get("source"), "schema": section.get("schema")}),
+        );
     }
+    serde_json::to_string(&serde_json::json!({"v": s.get("v"), "sections": sections})).ok()
 }
 
 fn events(hub: &Hub) -> Response<Body> {

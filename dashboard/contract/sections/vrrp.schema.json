@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Section vrrp, schema 1",
+  "description": "keepalived instances with use_vmac. master is true if the interface has a virtual address of global scope.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "properties": {
+      "interface": {
+        "type": "string"
+      },
+      "parent": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "family": {
+        "enum": [
+          4,
+          6
+        ]
+      },
+      "vrid": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 255
+      },
+      "master": {
+        "type": "boolean"
+      },
+      "up": {
+        "type": "boolean"
+      },
+      "addresses": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "addresses",
+      "family",
+      "interface",
+      "master",
+      "parent",
+      "up",
+      "vrid"
+    ]
+  }
+}

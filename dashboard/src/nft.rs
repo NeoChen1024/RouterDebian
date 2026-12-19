@@ -22,6 +22,26 @@ const NFTA_COUNTER_BYTES: u16 = 1;
 const NFTA_COUNTER_PACKETS: u16 = 2;
 const NFTNL_UDATA_RULE_COMMENT: u8 = 0;
 
+/// Version of the data of the "nft" section (contract/sections/nft.schema.json).
+pub const SCHEMA: u32 = 1;
+
+#[derive(Serialize, Debug)]
+pub struct RuleOut {
+    #[serde(flatten)]
+    pub rule: Rule,
+    pub pps: Option<f64>,
+    pub bps: Option<f64>,
+}
+
+/// Data of the "nft" section.
+#[derive(Serialize, Debug)]
+pub struct NftSection {
+    pub rules: Vec<RuleOut>,
+    /// Number of counter rules that the nft-exclude patterns left out.
+    pub excluded: usize,
+    pub error: Option<String>,
+}
+
 #[derive(Serialize, Debug, Clone, PartialEq)]
 pub struct Rule {
     pub family: &'static str,

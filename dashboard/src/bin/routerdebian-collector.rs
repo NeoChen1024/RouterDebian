@@ -6,10 +6,10 @@
 use clap::Parser;
 use routerdebian_dashboard::collector::line;
 use routerdebian_dashboard::netlink::{self, GROUP_LINK};
-use routerdebian_dashboard::nft::{self, Rule};
-use routerdebian_dashboard::wireguard::{self, Device, WireGuard};
+use routerdebian_dashboard::nft::{self, NftSection, Rule, RuleOut};
+use routerdebian_dashboard::wireguard::{self, WireGuard, WireGuardSection};
 use routerdebian_dashboard::{frr, glob, system};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use std::collections::HashMap;
 use std::io::{self, Write};
 use std::net::Shutdown;
@@ -141,29 +141,6 @@ fn settings(args: &Args) -> Result<Settings, String> {
 /// Family, table, chain, name (the comment, or "#" and the handle) and the position among the rules with that name.
 type RuleKey = (String, String, String, String, usize);
 
-#[derive(Serialize)]
-struct RuleOut {
-    #[serde(flatten)]
-    rule: Rule,
-    pps: Option<f64>,
-    bps: Option<f64>,
-}
-
-#[derive(Serialize)]
-struct NftSection {
-    rules: Vec<RuleOut>,
-    /// Number of counter rules that the nft-exclude patterns left out.
-    excluded: usize,
-    error: Option<String>,
-}
-
-#[derive(Serialize)]
-struct WireGuardSection {
-    devices: Vec<Device>,
-    /// Why the section is empty or partial, for example a missing capability.
-    error: Option<String>,
-}
-
 struct Collector {
     links: netlink::Socket,
     events: netlink::Socket,
@@ -230,17 +207,17 @@ impl Collector {
         let mut lines = Vec::new();
         if self.on("wireguard") {
             let section = self.wireguard(seconds);
-            lines.push(line("wireguard", time_ms, interval_ms, &section));
+            lines.push(line("wireguard", wireguard::SCHEMA, time_ms, interval_ms, &section));
         }
         if self.on("nft") {
             let section = self.nft(seconds);
-            lines.push(line("nft", time_ms, interval_ms, &section));
+            lines.push(line("nft", nft::SCHEMA, time_ms, interval_ms, &section));
         }
         self.prev_time = Some(now);
         // The first sample of a connection reads FRR too, so that the page has it at once.
         if self.on("frr") && self.samples.is_multiple_of(self.frr_every) {
             let interval_ms = self.frr_time.map(|t| now.duration_since(t).as_secs_f64() * 1000.0);
-            lines.push(line("frr", time_ms, interval_ms, &frr::read(&self.frr_dir)));
+            lines.push(line("frr", frr::SCHEMA, time_ms, interval_ms, &frr::read(&self.frr_dir)));
             self.frr_time = Some(now);
         }
         self.samples = self.samples.wrapping_add(1);

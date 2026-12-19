@@ -67,6 +67,8 @@ their versions, then use the higher source. Create that file with its first case
   `routerdebian-collector` has CAP_NET_ADMIN only, opens no network socket and reads nothing from its connection.
   Keep these properties.
 - Build the binary for a router with a musl target, so that it does not depend on the glibc version of the router.
+- The data contract is in `dashboard/contract/`. A change of a section changes its JSON Schema in the same commit; a
+  removed member or a member with a new meaning needs the next schema version (`dashboard/contract/README.md`).
 
 ## Build and verification
 

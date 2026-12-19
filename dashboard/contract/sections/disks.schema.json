@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Section disks, schema 1",
+  "description": "Whole block devices: bytes per second, operations per second, and busy time in percent.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "read_bytes_per_s": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "write_bytes_per_s": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "reads_per_s": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "writes_per_s": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "busy_percent": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 100
+      }
+    },
+    "required": [
+      "busy_percent",
+      "name",
+      "read_bytes_per_s",
+      "reads_per_s",
+      "write_bytes_per_s",
+      "writes_per_s"
+    ]
+  }
+}

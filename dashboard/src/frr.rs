@@ -18,6 +18,10 @@ const TIMEOUT: Duration = Duration::from_secs(2);
 /// Largest reply that the collector reads. A BGP summary of a few hundred peers is far below it.
 const MAX_REPLY: usize = 8 * 1024 * 1024;
 
+/// Version of the data of the "frr" section (contract/sections/frr.schema.json).
+pub const SCHEMA: u32 = 1;
+
+/// Data of the "frr" section.
 #[derive(Serialize, Debug, Default, PartialEq)]
 pub struct Frr {
     pub bgp: Vec<BgpPeer>,

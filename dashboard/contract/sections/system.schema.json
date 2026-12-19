@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Section system, schema 1",
+  "description": "CPU busy share in percent (total and per CPU), load average, memory in KiB, uptime in s, conntrack entries, temperatures in degrees Celsius, and event rates per second.",
+  "type": "object",
+  "properties": {
+    "cpu_percent": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "cpus_percent": {
+      "type": "array",
+      "items": {
+        "type": [
+          "number",
+          "null"
+        ]
+      }
+    },
+    "load": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        }
+      ]
+    },
+    "memory": {
+      "type": "object",
+      "properties": {
+        "total_kib": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "available_kib": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        }
+      },
+      "required": [
+        "available_kib",
+        "total_kib"
+      ]
+    },
+    "uptime_s": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "conntrack_count": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "conntrack_max": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "temperatures": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "celsius": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "celsius",
+          "name"
+        ]
+      }
+    },
+    "interrupts_per_s": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "softirqs_per_s": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "context_switches_per_s": {
+      "type": [
+        "number",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "conntrack_count",
+    "conntrack_max",
+    "context_switches_per_s",
+    "cpu_percent",
+    "cpus_percent",
+    "interrupts_per_s",
+    "load",
+    "memory",
+    "softirqs_per_s",
+    "temperatures",
+    "uptime_s"
+  ]
+}

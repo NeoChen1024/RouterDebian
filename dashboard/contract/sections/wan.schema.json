@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Section wan, schema 1",
+  "description": "Sum of the configured WAN interfaces. Rates are in bit/s and packets/s; byte totals since the interfaces were created.",
+  "type": "object",
+  "properties": {
+    "interfaces": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "missing": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "no_rate": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "rx_bps": {
+      "type": "number"
+    },
+    "tx_bps": {
+      "type": "number"
+    },
+    "rx_pps": {
+      "type": "number"
+    },
+    "tx_pps": {
+      "type": "number"
+    },
+    "rx_bytes": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "tx_bytes": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "interfaces",
+    "missing",
+    "no_rate",
+    "rx_bps",
+    "rx_bytes",
+    "rx_pps",
+    "tx_bps",
+    "tx_bytes",
+    "tx_pps"
+  ]
+}

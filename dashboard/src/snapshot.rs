@@ -13,6 +13,8 @@ pub const VERSION: u32 = 1;
 pub struct Section {
     /// "dashboard" or "collector".
     pub source: &'static str,
+    /// Version of the data of this section. It changes only when a field is removed or changes its meaning.
+    pub schema: u32,
     pub time_ms: u64,
     /// Time since the previous sample of this section, or null if the section has no rates in this sample.
     pub interval_ms: Option<f64>,
@@ -20,10 +22,11 @@ pub struct Section {
 }
 
 impl Section {
-    pub fn new<T: Serialize>(source: &'static str, time_ms: u64, interval_ms: Option<f64>, data: &T) -> Self {
+    pub fn new<T: Serialize>(source: &'static str, schema: u32, time_ms: u64, interval_ms: Option<f64>, data: &T) -> Self {
         let data = serde_json::value::to_raw_value(data).expect("a section always serializes");
         Section {
             source,
+            schema,
             time_ms,
             interval_ms,
             data,
@@ -61,6 +64,7 @@ mod tests {
         let raw = RawValue::from_string(r#"{"peers":[{"a":1}],"future":true}"#.into()).unwrap();
         let s = Section {
             source: "collector",
+            schema: 1,
             time_ms: 5,
             interval_ms: None,
             data: raw,

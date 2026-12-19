@@ -19,6 +19,9 @@ pub struct Local {
     pub sections: Vec<(&'static str, Section)>,
 }
 
+/// Version of the data of each dashboard section (contract/sections/NAME.schema.json).
+pub const SCHEMA: u32 = 1;
+
 /// The sections of the dashboard. The names are part of the contract.
 pub const SECTIONS: [&str; 6] = ["wan", "routes", "vrrp", "interfaces", "system", "disks"];
 
@@ -59,12 +62,15 @@ impl Parts {
                 sections.push((name, s));
             }
         };
-        add("wan", self.wan.map(|d| Section::new("dashboard", t, i, &d)));
-        add("disks", self.disks.map(|d| Section::new("dashboard", t, i, &d)));
-        add("routes", self.routes.map(|d| Section::new("dashboard", t, i, &d)));
-        add("vrrp", self.vrrp.map(|d| Section::new("dashboard", t, i, &d)));
-        add("interfaces", self.interfaces.map(|d| Section::new("dashboard", t, i, &d)));
-        add("system", self.system.map(|d| Section::new("dashboard", t, i, &d)));
+        add("wan", self.wan.map(|d| Section::new("dashboard", SCHEMA, t, i, &d)));
+        add("disks", self.disks.map(|d| Section::new("dashboard", SCHEMA, t, i, &d)));
+        add("routes", self.routes.map(|d| Section::new("dashboard", SCHEMA, t, i, &d)));
+        add("vrrp", self.vrrp.map(|d| Section::new("dashboard", SCHEMA, t, i, &d)));
+        add(
+            "interfaces",
+            self.interfaces.map(|d| Section::new("dashboard", SCHEMA, t, i, &d)),
+        );
+        add("system", self.system.map(|d| Section::new("dashboard", SCHEMA, t, i, &d)));
         Local {
             host,
             time_ms: t,

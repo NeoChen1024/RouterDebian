@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Section routes, schema 1",
+  "description": "IPv4 and IPv6 default routes of all routing tables.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "properties": {
+      "family": {
+        "enum": [
+          4,
+          6
+        ]
+      },
+      "table": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "type": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "protocol": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "metric": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "nh_id": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "hops": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "dev": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "gateway": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "dev",
+            "gateway"
+          ]
+        }
+      }
+    },
+    "required": [
+      "family",
+      "hops",
+      "metric",
+      "nh_id",
+      "protocol",
+      "table",
+      "type"
+    ]
+  }
+}

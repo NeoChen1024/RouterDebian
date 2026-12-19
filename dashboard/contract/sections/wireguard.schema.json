@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Section wireguard, schema 1",
+  "description": "WireGuard devices and peers (collector). The section has no private or preshared key. latest_handshake_s is in seconds since the epoch.",
+  "type": "object",
+  "properties": {
+    "devices": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "ifindex": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "public_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "listen_port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "fwmark": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "peers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "public_key": {
+                  "type": "string"
+                },
+                "endpoint": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "allowed_ips": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "latest_handshake_s": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "persistent_keepalive_s": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "rx_bytes": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "tx_bytes": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "rx_bps": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "tx_bps": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "allowed_ips",
+                "endpoint",
+                "latest_handshake_s",
+                "persistent_keepalive_s",
+                "public_key",
+                "rx_bps",
+                "rx_bytes",
+                "tx_bps",
+                "tx_bytes"
+              ]
+            }
+          }
+        },
+        "required": [
+          "fwmark",
+          "ifindex",
+          "listen_port",
+          "name",
+          "peers",
+          "public_key"
+        ]
+      }
+    },
+    "error": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "devices",
+    "error"
+  ]
+}

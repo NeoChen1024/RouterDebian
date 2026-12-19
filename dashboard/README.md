@@ -73,10 +73,11 @@ from a separate program with a small attack surface:
 Each message is one line of JSON:
 
 ```json
-{"v": 1, "section": "wireguard", "time_ms": 0, "interval_ms": 1000.1, "data": {}}
+{"v": 1, "section": "wireguard", "schema": 1, "time_ms": 0, "interval_ms": 1000.1, "data": {}}
 ```
 
-The dashboard reads `v` and `section` and copies `data` unchanged into the snapshot. A new section therefore changes
+The dashboard reads `v`, `section` and `schema` and copies `data` unchanged into the snapshot. A line without
+`schema` has version 1. A new section therefore changes
 only the collector and the page. The dashboard refuses a line with another `v` or with a section name that is not
 1 to 32 characters of `a-z`, `0-9`, `-` and `_`. A section name that the dashboard uses itself keeps the dashboard
 data. If the connection fails, the dashboard tries again after 5 s, and the page shows the error.
@@ -104,22 +105,10 @@ files of that directory instead, so another front end can use the same data:
   styles must come from the same directory.
 - The program reads a file at each request, so a change in the directory needs no restart.
 
-## Snapshot format
+## Data contract
 
-`/events` and `/snapshot.json` send one JSON document for each sample:
-
-```json
-{"v": 1, "host": "router", "time_ms": 0, "collector": null, "sections": {"wan": {"source": "dashboard", "time_ms": 0, "interval_ms": 1000.2, "data": {}}}}
-```
-
-- `v` is the version of the envelope. A new section or a new field in a section does not change it.
-- `sections` has one entry for each section: `wan`, `routes`, `vrrp`, `interfaces`, `system` and `disks`, and
-  `wireguard`, `frr` and `nft` from the collector.
-- `collector` is the state of the connection to the collector (`connected`, `error`), or null if no collector is
-  configured.
-- `source` tells which program made the section. `interval_ms` is the time since the previous sample of the
-  section, or null if the section has no rates in this sample.
-- The program copies the `data` of a section unchanged. A reader ignores sections and fields that it does not know.
+The endpoints, the snapshot format, the sections and the rules for a front end are in
+[contract/README.md](contract/README.md), with a JSON Schema for each section.
 
 ## Build
 

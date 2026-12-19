@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Section nft, schema 1",
+  "description": "nftables rules with a counter (collector). comment names the counter; pps and bps are per second.",
+  "type": "object",
+  "properties": {
+    "rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "family": {
+            "enum": [
+              "ip",
+              "ip6",
+              "inet",
+              "arp",
+              "bridge",
+              "netdev",
+              "unknown"
+            ]
+          },
+          "table": {
+            "type": "string"
+          },
+          "chain": {
+            "type": "string"
+          },
+          "handle": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "packets": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "pps": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "bps": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "bps",
+          "bytes",
+          "chain",
+          "comment",
+          "family",
+          "handle",
+          "packets",
+          "pps",
+          "table"
+        ]
+      }
+    },
+    "excluded": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "error": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "error",
+    "excluded",
+    "rules"
+  ]
+}

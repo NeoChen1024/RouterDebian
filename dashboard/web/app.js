@@ -333,6 +333,9 @@ function renderDisks(s) {
   $("disks").tBodies[0].replaceChildren(...rows);
 }
 
+// Schema versions of the sections that this page knows (contract/README.md). An unknown section is ignored.
+const KNOWN_SCHEMA = { wan: 1, routes: 1, vrrp: 1, interfaces: 1, system: 1, disks: 1, wireguard: 1, frr: 1, nft: 1 };
+
 // The snapshot has an envelope and a map of sections. The render functions take a flat view: one key for the data
 // of each section, and interval_ms of the "wan" section.
 function render(s) {
@@ -341,7 +344,14 @@ function render(s) {
     document.title = s.host;
   }
   const v = { interval_ms: s.sections.wan ? s.sections.wan.interval_ms : null };
-  for (const [name, sec] of Object.entries(s.sections)) v[name] = sec.data;
+  const skipped = [];
+  for (const [name, sec] of Object.entries(s.sections)) {
+    // A newer schema can have fields with another meaning: this page does not show such a section.
+    if (KNOWN_SCHEMA[name] && sec.schema > KNOWN_SCHEMA[name]) skipped.push(name + " (schema " + sec.schema + ")");
+    else v[name] = sec.data;
+  }
+  const st = $("status");
+  if (st.className === "status") st.textContent = skipped.length ? "live; this page does not know " + skipped.join(", ") : "live";
   last = v;
   // A section that the server does not send (disabled, or no collector) hides its box.
   for (const name of ["wan", "routes", "vrrp", "system", "disks", "interfaces"]) $(name + "-box").hidden = !v[name];
