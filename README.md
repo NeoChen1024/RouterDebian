@@ -82,6 +82,7 @@ uv venv && uv pip install -e .
 | `routerdebian comments EXPORT NFT...` | List the filter rule comments that the nftables files do not have. |
 | `routerdebian ifnames MAP NFT...` | List the interface names of the nftables files that are not in the interface map. |
 | `routerdebian iflists EXPORT MAP NFT...` | List the interface list members that the nftables sets and rules lost or added. |
+| `routerdebian counters NFT...` | List the rules with a counter that have no comment, or a comment that another rule of the chain has. |
 
 If an export has a construct that the recorded exports do not have, the parser stops with the line number.
 

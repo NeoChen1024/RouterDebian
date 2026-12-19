@@ -53,6 +53,8 @@ boot-check /usr/local/sbin/`.
   name of the interface map, for example a RouterOS name that kept its place in a rule.
 - `routerdebian iflists` (repository tool): lists the interface list members that the nftables sets and rules lost or
   added.
+- `routerdebian counters` (repository tool): lists the rules with a counter that have no comment, or the comment of
+  another rule in the same chain.
 
 ## Stages
 
@@ -113,6 +115,9 @@ so they find errors that a review by the same agent can miss: a lost list elemen
   gives each rule a status.
 - Copy the RouterOS comment of each filter rule byte for byte into the nftables comment: the lab check finds the rule
   by it. Before the check, run `routerdebian comments EXPORT FILE.nft...`; it must list no missing comment.
+- Give each rule with a `counter` a `comment` that no other rule of the chain has. A rule from RouterOS already has
+  the RouterOS comment; write one for a new rule. The dashboard names the counter by it, and a "# ..." line comment
+  is lost when nft loads the file. Run `routerdebian counters FILE.nft...`; it must list no problem.
 - Keep an interface map: one line for each RouterOS interface, with the RouterOS name, a space and the Debian name.
   nft loads a rule with a wrong interface name without an error, and the rule matches no packet. Run `routerdebian
   ifnames MAP FILE.nft...` on all nftables files; it must list no name. Give a Debian-only interface with `--known`.

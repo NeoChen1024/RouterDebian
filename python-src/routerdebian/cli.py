@@ -6,6 +6,7 @@ import sys
 import click
 from routerdebian.cases import generate
 from routerdebian.comments import compare
+from routerdebian.counters import check as check_counters
 from routerdebian.iflists import compare as compare_lists
 from routerdebian.ifnames import check, read_map
 from routerdebian.rsc import ExportParseError, parse_export
@@ -80,6 +81,21 @@ def comments_command(export, nft_files) -> None:
         err=True,
     )
     sys.exit(1 if result["missing"] else 0)
+
+
+@cli.command("counters")
+@click.argument("nft_files", nargs=-1, required=True, type=click.File("r"))
+def counters_command(nft_files) -> None:
+    """Check that each rule with a counter in NFT_FILES has a comment, unique in its chain.
+
+    routerdebian-dashboard names a counter by this comment. Writes JSON to stdout: the rules without a comment and the
+    rules whose comment another rule of the chain has. Exits 1 if there is one.
+    """
+    result = check_counters([(f.name, f.read()) for f in nft_files])
+    json.dump(result, sys.stdout, indent=1, ensure_ascii=False)
+    sys.stdout.write("\n")
+    click.echo(f"{result['counter_rules']} rules with a counter, {len(result['problems'])} problems", err=True)
+    sys.exit(1 if result["problems"] else 0)
 
 
 @cli.command("ifnames")
