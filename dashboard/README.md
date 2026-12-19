@@ -26,6 +26,9 @@ The dashboard has two programs:
 | Interfaces | State, rates, packet rates, errors, drops, MAC and addresses of each interface | rtnetlink link and address dumps |
 
 The page shows all interfaces. A check box hides the interfaces that are down, but not the WAN interfaces.
+
+A menu in the header selects the color theme: Auto (the setting of the system), Light or Dark. The browser keeps
+the choice in its local storage.
 If the lower interface of an interface is in another network namespace (for example a veth of a container), the page
 shows the namespace id instead of a name.
 

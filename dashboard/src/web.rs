@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 const INDEX_HTML: &[u8] = include_bytes!("../web/index.html");
 const APP_JS: &[u8] = include_bytes!("../web/app.js");
 const STYLE_CSS: &[u8] = include_bytes!("../web/style.css");
+const THEME_JS: &[u8] = include_bytes!("../web/theme.js");
 /// Largest file that the server gives from a web directory.
 const MAX_FILE: u64 = 16 * 1024 * 1024;
 
@@ -40,6 +41,7 @@ impl Web {
                 "/" | "/index.html" => found("index.html", INDEX_HTML.to_vec()),
                 "/app.js" => found("app.js", APP_JS.to_vec()),
                 "/style.css" => found("style.css", STYLE_CSS.to_vec()),
+                "/theme.js" => found("theme.js", THEME_JS.to_vec()),
                 _ => File::NotFound,
             },
             Web::Dir(root) => match file_path(root, path) {

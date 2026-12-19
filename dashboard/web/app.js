@@ -102,12 +102,13 @@ function drawChart() {
   g.setTransform(r, 0, 0, r, 0, 0);
   g.clearRect(0, 0, w, h);
   const max = Math.max(1, ...history.map((p) => Math.max(p.rx, p.tx)));
-  const style = getComputedStyle(document.documentElement);
-  g.fillStyle = style.getPropertyValue("--muted");
+  // The color variables contain light-dark(), which a canvas does not accept. The used colors of page elements are
+  // resolved colors of the current scheme.
+  g.fillStyle = getComputedStyle(c).color;
   g.font = "11px system-ui, sans-serif";
   g.fillText(bits(max), 4, 12);
-  for (const [key, color] of [["rx", "--rx"], ["tx", "--tx"]]) {
-    g.strokeStyle = style.getPropertyValue(color);
+  for (const [key, id] of [["rx", "wan-rx"], ["tx", "wan-tx"]]) {
+    g.strokeStyle = getComputedStyle($(id)).color;
     g.lineWidth = 1.5;
     g.beginPath();
     history.forEach((p, i) => {
@@ -475,6 +476,22 @@ function connect() {
 }
 
 $("hide-down").addEventListener("change", () => last && renderInterfaces(last));
+// Theme menu: "auto" follows the system. theme.js applies the saved choice at the next load.
+$("theme").value = document.documentElement.dataset.theme || "auto";
+$("theme").addEventListener("change", (e) => {
+  const theme = e.target.value;
+  if (theme === "auto") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = theme;
+  try {
+    if (theme === "auto") localStorage.removeItem("theme");
+    else localStorage.setItem("theme", theme);
+  } catch (err) {
+    // No storage: the choice lasts until the page is loaded again.
+  }
+  drawChart();
+});
+// In "auto", a change of the system theme changes the colors of the graph at once.
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", drawChart);
 $("nft-hide-zero").addEventListener("change", () => last && renderNft(last));
 window.addEventListener("resize", drawChart);
 connect();
