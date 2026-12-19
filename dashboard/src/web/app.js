@@ -184,17 +184,21 @@ function renderDisks(s) {
   $("disks").tBodies[0].replaceChildren(...rows);
 }
 
+// The snapshot has an envelope and a map of sections. The render functions take a flat view: one key for the data
+// of each section, and interval_ms of the "wan" section.
 function render(s) {
-  last = s;
   if (s.host && $("host").textContent !== s.host) {
     $("host").textContent = s.host;
     document.title = s.host;
   }
-  renderWan(s);
-  renderRoutes(s);
-  renderSystem(s);
-  renderDisks(s);
-  renderInterfaces(s);
+  const v = { interval_ms: s.sections.wan ? s.sections.wan.interval_ms : null };
+  for (const [name, sec] of Object.entries(s.sections)) v[name] = sec.data;
+  last = v;
+  if (v.wan) renderWan(v);
+  if (v.routes) renderRoutes(v);
+  if (v.system) renderSystem(v);
+  if (v.disks) renderDisks(v);
+  if (v.wan && v.interfaces) renderInterfaces(v);
 }
 
 function connect() {

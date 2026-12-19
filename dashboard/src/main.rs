@@ -5,6 +5,7 @@ mod http;
 mod hub;
 mod netlink;
 mod sample;
+mod snapshot;
 mod system;
 
 use clap::Parser;
@@ -42,7 +43,7 @@ fn main() -> ExitCode {
         });
         return match result {
             Ok(s) => {
-                println!("{}", serde_json::to_string(&s).expect("a snapshot always serializes"));
+                println!("{}", render(&s));
                 ExitCode::SUCCESS
             }
             Err(e) => {
@@ -92,9 +93,7 @@ async fn run(settings: config::Settings, mut sampler: Sampler, interval: Duratio
         // The netlink dumps and the file reads block. They run on the blocking pool, so that a large dump does not
         // stop the HTTP connections.
         let task = tokio::task::spawn_blocking(move || {
-            let result = sampler
-                .sample()
-                .map(|s| serde_json::to_string(&s).expect("a snapshot always serializes"));
+            let result = sampler.sample().map(|s| render(&s));
             (sampler, result)
         });
         let result;
@@ -117,4 +116,9 @@ async fn run(settings: config::Settings, mut sampler: Sampler, interval: Duratio
         }
         tokio::time::sleep_until(next.into()).await;
     }
+}
+
+fn render(local: &sample::Local) -> String {
+    let sections: Vec<(&str, &snapshot::Section)> = local.sections.iter().map(|(n, s)| (*n, s)).collect();
+    snapshot::render(local.host.as_deref(), local.time_ms, &sections)
 }

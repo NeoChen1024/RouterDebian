@@ -36,6 +36,20 @@ shows the namespace id instead of a name.
 The route dump contains all routes of all tables, because the kernel cannot filter a dump by prefix length. A router
 with a full BGP table therefore makes a large dump after each route change.
 
+## Snapshot format
+
+`/events` and `/snapshot.json` send one JSON document for each sample:
+
+```json
+{"v": 1, "host": "router", "time_ms": 0, "sections": {"wan": {"source": "dashboard", "time_ms": 0, "interval_ms": 1000.2, "data": {}}}}
+```
+
+- `v` is the version of the envelope. A new section or a new field in a section does not change it.
+- `sections` has one entry for each section: `wan`, `routes`, `interfaces`, `system` and `disks`.
+- `source` tells which program made the section. `interval_ms` is the time since the previous sample of the
+  section, or null if the section has no rates in this sample.
+- The program copies the `data` of a section unchanged. A reader ignores sections and fields that it does not know.
+
 ## Build
 
 Install the Rust toolchain with [rustup](https://rustup.rs/). The build needs Rust 1.88 or later and a musl target.

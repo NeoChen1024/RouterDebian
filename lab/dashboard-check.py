@@ -104,7 +104,9 @@ def compare_routes(dash, routes):
 @click.argument("route6", type=click.Path(exists=True, dir_okay=False))
 @click.option("--tolerance", default=100000, show_default=True, help="Largest counter increase between the two reads.")
 def main(dash, link, addr, route4, route6, tolerance) -> None:
-    d = load(dash)
+    snapshot = load(dash)
+    # The checks use a flat view: one key for the data of each section.
+    d = {name: section["data"] for name, section in snapshot["sections"].items()}
     errors = compare_links(d, load(link), tolerance)
     errors += compare_addrs(d, load(addr))
     errors += compare_routes(d, [(4, load(route4)), (6, load(route6))])

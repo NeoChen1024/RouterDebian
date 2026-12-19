@@ -1,6 +1,7 @@
 //! One sample of the router state, and the rates between two samples.
 
 use crate::netlink::{self, Addr, Counters, DefaultRoute, Link};
+use crate::snapshot::Section;
 use crate::system::{self, CpuTimes, DiskCounters, Memory, Sensors, StatCounters, Temperature};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -10,18 +11,40 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 /// Find the temperature files again after this number of samples.
 const SENSOR_RESCAN: u32 = 300;
 
-#[derive(Serialize)]
-pub struct Snapshot {
+/// One sample of the values that the dashboard reads itself.
+pub struct Local {
     /// Host name of the router. The page shows it, because the address in the browser can be a tunnel or a proxy.
     pub host: Option<String>,
     pub time_ms: u64,
+    pub sections: Vec<(&'static str, Section)>,
+}
+
+struct Parts {
+    time_ms: u64,
     /// Time since the previous sample, or null for the first sample after a start or after an idle period.
-    pub interval_ms: Option<f64>,
-    pub wan: Wan,
-    pub disks: Vec<DiskOut>,
-    pub routes: Vec<RouteOut>,
-    pub interfaces: Vec<InterfaceOut>,
-    pub system: SystemOut,
+    interval_ms: Option<f64>,
+    wan: Wan,
+    disks: Vec<DiskOut>,
+    routes: Vec<RouteOut>,
+    interfaces: Vec<InterfaceOut>,
+    system: SystemOut,
+}
+
+impl Parts {
+    fn into_local(self, host: Option<String>) -> Local {
+        let (t, i) = (self.time_ms, self.interval_ms);
+        Local {
+            host,
+            time_ms: t,
+            sections: vec![
+                ("wan", Section::new("dashboard", t, i, &self.wan)),
+                ("disks", Section::new("dashboard", t, i, &self.disks)),
+                ("routes", Section::new("dashboard", t, i, &self.routes)),
+                ("interfaces", Section::new("dashboard", t, i, &self.interfaces)),
+                ("system", Section::new("dashboard", t, i, &self.system)),
+            ],
+        }
+    }
 }
 
 #[derive(Serialize, Default, Debug, PartialEq)]
@@ -226,7 +249,7 @@ impl Sampler {
         self.host = hostname();
     }
 
-    pub fn sample(&mut self) -> io::Result<Snapshot> {
+    pub fn sample(&mut self) -> io::Result<Local> {
         let now = Instant::now();
         let seconds = self.prev_time.map(|t| now.duration_since(t).as_secs_f64());
         // Read the notifications before the dump: a change after this point is in the next sample.
@@ -381,8 +404,7 @@ impl Sampler {
         self.prev_links = links.iter().filter_map(|l| Some((l.index, l.counters.clone()?))).collect();
         self.prev_cpu = cpu;
 
-        Ok(Snapshot {
-            host: self.host.clone(),
+        Ok(Parts {
             time_ms: SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map(|d| d.as_millis() as u64)
@@ -393,7 +415,8 @@ impl Sampler {
             routes,
             interfaces,
             system,
-        })
+        }
+        .into_local(self.host.clone()))
     }
 }
 
