@@ -12,13 +12,13 @@ them.
 | Path | Content |
 |---|---|
 | `/events` | Server-Sent Events. Each `data:` line is one snapshot. A line that starts with `:` is a keepalive comment. |
-
-If the request accepts gzip (`Accept-Encoding`), the reply to `/events` has `Content-Encoding: gzip`. The stream has
-no gzip trailer, because it ends only when the connection closes. A browser decodes the stream itself.
 | `/snapshot.json` | One snapshot. After an idle period, the reply waits for the second sample, which has rates. |
 | `/contract.json` | The sections of the next snapshot with their source and schema version ([contract.schema.json](contract.schema.json)). |
 
 The dashboard accepts only GET. Other paths are files of the front end.
+
+If the request accepts gzip (`Accept-Encoding`), the reply to `/events` has `Content-Encoding: gzip`. The stream has
+no gzip trailer, because it ends only when the connection closes. A browser decodes the stream itself.
 
 ## Snapshot
 
