@@ -156,6 +156,8 @@ pub fn wan(config: &[String], links: &[(&Link, Option<&Rate>)]) -> Wan {
 
 pub struct Sampler {
     wan: Vec<String>,
+    /// Read at start and after an idle period, not at each sample: the host name almost never changes.
+    host: Option<String>,
     dump: netlink::Socket,
     events: netlink::Socket,
     sensors: Sensors,
@@ -174,6 +176,7 @@ impl Sampler {
     pub fn new(wan: Vec<String>) -> io::Result<Self> {
         Ok(Sampler {
             wan,
+            host: hostname(),
             dump: netlink::Socket::open(0)?,
             events: netlink::Socket::open(netlink::GROUPS_ADDR_ROUTE)?,
             sensors: Sensors::find(),
@@ -195,6 +198,7 @@ impl Sampler {
         self.prev_cpu.clear();
         self.events.drain();
         self.stale = true;
+        self.host = hostname();
     }
 
     pub fn sample(&mut self) -> io::Result<Snapshot> {
@@ -322,7 +326,7 @@ impl Sampler {
         self.prev_cpu = cpu;
 
         Ok(Snapshot {
-            host: system::read_trim("/proc/sys/kernel/hostname"),
+            host: self.host.clone(),
             time_ms: SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map(|d| d.as_millis() as u64)
@@ -334,6 +338,10 @@ impl Sampler {
             system,
         })
     }
+}
+
+fn hostname() -> Option<String> {
+    system::read_trim("/proc/sys/kernel/hostname")
 }
 
 #[cfg(test)]
