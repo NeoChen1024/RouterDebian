@@ -55,6 +55,45 @@ function age(s) {
   return duration(s);
 }
 
+// Column widths only grow: a column keeps the widest text seen since the page loaded, plus a margin, so that numbers
+// that change do not move the columns. Address cells wrap and are not measured.
+const COLUMN_MARGIN_PX = 16;
+const columnWidths = new Map();
+const measure = document.createElement("canvas").getContext("2d");
+
+function stabilize(table, key) {
+  const widths = columnWidths.get(key) || [];
+  const fonts = {};
+  for (const row of table.rows) {
+    let col = 0;
+    for (const cell of row.cells) {
+      const span = cell.colSpan || 1;
+      if (span === 1 && !cell.classList.contains("addrs")) {
+        // The shorthand "font" of getComputedStyle is empty when font-variant-numeric is set (Chrome), so the canvas
+        // font is built from the longhand values.
+        fonts[cell.tagName] ??= ((cs) => `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`)(getComputedStyle(cell));
+        measure.font = fonts[cell.tagName];
+        const w = Math.ceil(measure.measureText(cell.textContent).width) + COLUMN_MARGIN_PX;
+        if (!(widths[col] >= w)) widths[col] = w;
+      }
+      col += span;
+    }
+  }
+  // A header can give the widest value that its column shows (data-sample), so the column has its width at once.
+  const head = table.tHead && table.tHead.rows[0];
+  if (head && fonts.TD) {
+    measure.font = fonts.TD;
+    [...head.cells].forEach((c, i) => {
+      const w = c.dataset.sample ? Math.ceil(measure.measureText(c.dataset.sample).width) + COLUMN_MARGIN_PX : 0;
+      if (!(widths[i] >= w)) widths[i] = w;
+    });
+  }
+  columnWidths.set(key, widths);
+  // A fixed width, not only a minimum: in a table that fills the line, the browser gives extra space to the columns
+  // in proportion to their content, so a column without a fixed width still moves.
+  if (head) [...head.cells].forEach((c, i) => { if (widths[i] && !c.classList.contains("flex")) c.style.width = c.style.minWidth = widths[i] + "px"; });
+}
+
 function drawChart() {
   const c = $("wan-chart");
   const w = c.clientWidth, h = c.clientHeight, r = window.devicePixelRatio || 1;
@@ -120,6 +159,7 @@ function renderRoutes(s) {
     tr.append(td);
     tb.append(tr);
   }
+  stabilize($("routes"), "routes");
 }
 
 function tile(label, value, extra) {
@@ -129,24 +169,52 @@ function tile(label, value, extra) {
   return t;
 }
 
+function sub(text) { return el("div", text, "sub"); }
+
+function percentOf(part, whole) { return whole ? (100 * part / whole).toFixed(0) + " %" : "–"; }
+
 function renderSystem(s) {
   const y = s.system, box = $("system");
   const tiles = [];
-  const bars = el("div", null, "bars");
-  for (const p of y.cpus_percent) {
-    const b = el("span");
-    b.style.height = Math.max(1, p || 0) + "%";
-    b.title = num(p, 0) + " %";
-    bars.append(b);
+  const cpu = el("div");
+  if (y.cpus_percent.length > 1) {
+    const bars = el("div", null, "bars");
+    for (const p of y.cpus_percent) {
+      const b = el("span");
+      b.style.height = Math.max(1, p || 0) + "%";
+      b.title = num(p, 0) + " %";
+      bars.append(b);
+    }
+    cpu.append(bars);
   }
-  tiles.push(tile("CPU", num(y.cpu_percent, 0) + " %", y.cpus_percent.length > 1 ? bars : null));
-  if (y.load) tiles.push(tile("Load (1, 5, 15 min)", y.load.map((v) => v.toFixed(2)).join(" ")));
+  const m = y.cpu_modes_percent;
+  if (m) cpu.append(sub(["user " + m.user.toFixed(1), "sys " + m.system.toFixed(1), "softirq " + m.softirq.toFixed(1), "iowait " + m.iowait.toFixed(1), "irq " + m.irq.toFixed(1), "steal " + m.steal.toFixed(1)].join(" · ")));
+  tiles.push(tile("CPU", num(y.cpu_percent, 0) + " %", cpu));
+  if (y.load) tiles.push(tile("Load (1, 5, 15 min)", y.load.map((v) => v.toFixed(2)).join(" "), y.procs_total ? sub(y.procs_running + " running of " + count(y.procs_total) + " tasks") : null));
+  const mem = y.memory;
+  if (mem.total_kib) {
+    const used = mem.total_kib - (mem.available_kib || 0);
+    tiles.push(tile("Memory used", bytes(used * 1024) + " / " + bytes(mem.total_kib * 1024), sub(percentOf(used, mem.total_kib))));
+  }
+  if (mem.swap_total_kib !== undefined && mem.swap_total_kib !== null) {
+    const used = mem.swap_total_kib - (mem.swap_free_kib || 0);
+    tiles.push(mem.swap_total_kib ? tile("Swap used", bytes(used * 1024) + " / " + bytes(mem.swap_total_kib * 1024), sub(percentOf(used, mem.swap_total_kib))) : tile("Swap", "none"));
+  }
+  if (y.root_fs_total_bytes) {
+    const used = y.root_fs_total_bytes - (y.root_fs_available_bytes || 0);
+    tiles.push(tile("Root file system", bytes(used) + " / " + bytes(y.root_fs_total_bytes), sub(percentOf(used, y.root_fs_total_bytes) + " used")));
+  }
+  if (s.disks && s.disks.length) {
+    // The sum of the disks section; a device can count twice if it is under another one (md, dm).
+    const sum = (k) => s.disks.reduce((a, d) => (d[k] === null ? a : (a ?? 0) + d[k]), null);
+    const busiest = s.disks.reduce((a, d) => ((d.busy_percent ?? -1) > (a.busy_percent ?? -1) ? d : a));
+    tiles.push(tile("Disk I/O", "R " + bytesPerSecond(sum("read_bytes_per_s")) + " · W " + bytesPerSecond(sum("write_bytes_per_s")),
+      busiest.busy_percent === null ? null : sub("busiest: " + busiest.name + " " + busiest.busy_percent.toFixed(0) + " %")));
+  }
   tiles.push(tile("Interrupts", count(y.interrupts_per_s) + " /s"));
   tiles.push(tile("Softirqs", count(y.softirqs_per_s) + " /s"));
   tiles.push(tile("Context switches", count(y.context_switches_per_s) + " /s"));
-  const m = y.memory;
-  if (m.total_kib) tiles.push(tile("Memory used", bytes((m.total_kib - (m.available_kib || 0)) * 1024) + " / " + bytes(m.total_kib * 1024)));
-  if (y.conntrack_count !== null) tiles.push(tile("Conntrack", y.conntrack_count + (y.conntrack_max ? " / " + y.conntrack_max : "")));
+  if (y.conntrack_count !== null) tiles.push(tile("Conntrack", count(y.conntrack_count) + (y.conntrack_max ? " / " + count(y.conntrack_max) : ""), y.conntrack_max ? sub(percentOf(y.conntrack_count, y.conntrack_max)) : null));
   tiles.push(tile("Uptime", duration(y.uptime_s)));
   if (y.temperatures.length) {
     // One tile: a router can have many sensors, and the highest value is the one to watch.
@@ -168,12 +236,12 @@ function stateCell(i) {
 }
 
 function renderInterfaces(s) {
-  const showDown = $("show-down").checked;
+  const hideDown = $("hide-down").checked;
   const wan = new Set(s.wan ? s.wan.interfaces : []);
   const tb = $("interfaces").tBodies[0];
   const rows = [];
   for (const i of s.interfaces) {
-    if (!showDown && !wan.has(i.name) && (!i.up || !i.lower_up)) continue;
+    if (hideDown && !wan.has(i.name) && (!i.up || !i.lower_up)) continue;
     const tr = el("tr", null, wan.has(i.name) ? "wanrow" : "");
     tr.append(el("td", i.name + (i.parent ? " @" + i.parent : i.parent_netnsid !== null ? " @netns " + i.parent_netnsid : "")), el("td", i.kind || "", "dim"), stateCell(i));
     tr.append(el("td", bits(i.rx_bps), "num"), el("td", bits(i.tx_bps), "num"));
@@ -187,6 +255,7 @@ function renderInterfaces(s) {
     rows.push(tr);
   }
   tb.replaceChildren(...rows);
+  stabilize($("interfaces"), "interfaces");
 }
 
 // WireGuard starts a new handshake about every 2 minutes while there is traffic. An older handshake means that the
@@ -219,6 +288,7 @@ function renderWireGuard(v, collector) {
     }
   }
   $("wireguard").tBodies[0].replaceChildren(...rows);
+  stabilize($("wireguard"), "wireguard");
 }
 
 function stateClass(state, good) {
@@ -231,6 +301,7 @@ function smallTable(title, columns, rows) {
   const frag = document.createDocumentFragment();
   frag.append(el("h3", title + " (" + rows.length + ")"));
   const table = el("table");
+  table.dataset.key = "frr-" + title;
   const head = el("tr");
   for (const c of columns) head.append(el("th", c));
   const thead = el("thead");
@@ -279,19 +350,20 @@ function renderFrr(v) {
   }
   if (!parts.length) parts.push(el("p", "No BGP, OSPF or BFD neighbor.", "dim"));
   $("frr").replaceChildren(...parts);
+  for (const t of $("frr").querySelectorAll("table")) stabilize(t, t.dataset.key);
 }
 
 function renderNft(v) {
   const n = v.nft;
   $("nft-box").hidden = !n;
   if (!n) return;
-  const showZero = $("nft-zero").checked;
+  const hideZero = $("nft-hide-zero").checked;
   const notes = [];
   if (n.error) notes.push(n.error);
   if (n.excluded) notes.push(n.excluded + " rules left out by nft-exclude.");
   const unnamed = n.rules.filter((r) => r.comment === null).length;
   if (unnamed) notes.push(unnamed + " rules have no comment: the page shows their handle, which changes when the table is loaded again.");
-  const shown = n.rules.filter((r) => showZero || r.packets > 0);
+  const shown = n.rules.filter((r) => !hideZero || r.packets > 0);
   if (shown.length < n.rules.length) notes.push((n.rules.length - shown.length) + " rules with no packets are hidden.");
   $("nft-note").textContent = notes.join(" ");
   $("nft-note").className = "note" + (n.error ? " bad" : "");
@@ -303,6 +375,7 @@ function renderNft(v) {
     return tr;
   });
   $("nft").tBodies[0].replaceChildren(...rows);
+  stabilize($("nft"), "nft");
 }
 
 function renderVrrp(s) {
@@ -321,6 +394,7 @@ function renderVrrp(s) {
     rows.push(tr);
   }
   $("vrrp").tBodies[0].replaceChildren(...rows);
+  stabilize($("vrrp"), "vrrp");
 }
 
 function renderDisks(s) {
@@ -331,6 +405,7 @@ function renderDisks(s) {
     return tr;
   });
   $("disks").tBodies[0].replaceChildren(...rows);
+  stabilize($("disks"), "disks");
 }
 
 // Schema versions of the sections that this page knows (contract/README.md). An unknown section is ignored.
@@ -374,7 +449,7 @@ function connect() {
   es.onerror = () => { st.textContent = "disconnected, retrying"; st.className = "status bad"; };
 }
 
-$("show-down").addEventListener("change", () => last && renderInterfaces(last));
-$("nft-zero").addEventListener("change", () => last && renderNft(last));
+$("hide-down").addEventListener("change", () => last && renderInterfaces(last));
+$("nft-hide-zero").addEventListener("change", () => last && renderNft(last));
 window.addEventListener("resize", drawChart);
 connect();
