@@ -198,6 +198,11 @@ impl Socket {
         }
     }
 
+    /// A dump request of any netlink protocol: `payload` is the family header and the attributes.
+    pub(crate) fn dump_raw<F: FnMut(u16, &[u8])>(&mut self, msg_type: u16, payload: &[u8], each: F) -> io::Result<()> {
+        self.dump(msg_type, payload, each)
+    }
+
     fn dump<F: FnMut(u16, &[u8])>(&mut self, msg_type: u16, family_header: &[u8], each: F) -> io::Result<()> {
         self.exchange(msg_type, NLM_F_REQUEST | NLM_F_DUMP, family_header, each)
     }

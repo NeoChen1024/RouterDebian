@@ -281,6 +281,30 @@ function renderFrr(v) {
   $("frr").replaceChildren(...parts);
 }
 
+function renderNft(v) {
+  const n = v.nft;
+  $("nft-box").hidden = !n;
+  if (!n) return;
+  const showZero = $("nft-zero").checked;
+  const notes = [];
+  if (n.error) notes.push(n.error);
+  if (n.excluded) notes.push(n.excluded + " rules left out by nft-exclude.");
+  const unnamed = n.rules.filter((r) => r.comment === null).length;
+  if (unnamed) notes.push(unnamed + " rules have no comment: the page shows their handle, which changes when the table is loaded again.");
+  const shown = n.rules.filter((r) => showZero || r.packets > 0);
+  if (shown.length < n.rules.length) notes.push((n.rules.length - shown.length) + " rules with no packets are hidden.");
+  $("nft-note").textContent = notes.join(" ");
+  $("nft-note").className = "note" + (n.error ? " bad" : "");
+  const rows = shown.map((r) => {
+    const tr = el("tr");
+    tr.append(el("td", r.family + " " + r.table, "dim"), el("td", r.chain));
+    tr.append(el("td", r.comment === null ? "#" + r.handle : r.comment, r.comment === null ? "other" : ""));
+    tr.append(el("td", num(r.pps, 0), "num"), el("td", bits(r.bps), "num"), el("td", count(r.packets), "num"), el("td", bytes(r.bytes), "num"));
+    return tr;
+  });
+  $("nft").tBodies[0].replaceChildren(...rows);
+}
+
 function renderVrrp(s) {
   const rows = s.vrrp.map((r) => {
     const tr = el("tr");
@@ -324,6 +348,7 @@ function render(s) {
   if (v.vrrp) renderVrrp(v);
   renderWireGuard(v, s.collector);
   renderFrr(v);
+  renderNft(v);
   if (v.system) renderSystem(v);
   if (v.disks) renderDisks(v);
   if (v.wan && v.interfaces) renderInterfaces(v);
@@ -338,5 +363,6 @@ function connect() {
 }
 
 $("show-down").addEventListener("change", () => last && renderInterfaces(last));
+$("nft-zero").addEventListener("change", () => last && renderNft(last));
 window.addEventListener("resize", drawChart);
 connect();

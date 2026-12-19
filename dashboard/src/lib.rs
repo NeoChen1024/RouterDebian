@@ -6,6 +6,7 @@ pub mod frr;
 pub mod http;
 pub mod hub;
 pub mod netlink;
+pub mod nft;
 pub mod sample;
 pub mod snapshot;
 pub mod system;

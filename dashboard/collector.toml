@@ -1,0 +1,12 @@
+# Example configuration of routerdebian-collector. Install it as /etc/routerdebian/collector.toml.
+# Each key has the name of a long option. An option on the command line replaces the key.
+
+# Time between two samples, from 200 to 60000 ms.
+interval-ms = 1000
+
+# Directory of the FRR vty sockets, and how often FRR is read (every Nth sample).
+frr-dir = "/run/frr"
+frr-every = 5
+
+# Counter rules to leave out: "FAMILY TABLE" or "FAMILY TABLE CHAIN". "*" matches any value.
+nft-exclude = []

@@ -5,10 +5,11 @@
 
 use clap::Parser;
 use routerdebian_dashboard::collector::line;
-use routerdebian_dashboard::frr;
 use routerdebian_dashboard::netlink::{self, GROUP_LINK};
+use routerdebian_dashboard::nft::{self, Rule};
 use routerdebian_dashboard::wireguard::{self, Device, WireGuard};
-use serde::Serialize;
+use routerdebian_dashboard::{frr, system};
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::{self, Write};
 use std::net::Shutdown;
@@ -24,24 +25,109 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 /// First descriptor that systemd passes (sd_listen_fds(3)).
 const SD_LISTEN_FDS_START: i32 = 3;
 
-#[derive(Parser)]
+const DEFAULT_CONFIG: &str = "/etc/routerdebian/collector.toml";
+
+#[derive(Parser, Default)]
 #[command(version, about = "Privileged collector for routerdebian-dashboard")]
 struct Args {
+    /// Configuration file in TOML. Without this option, the program reads /etc/routerdebian/collector.toml if it
+    /// exists. An option replaces the key of the file with the same name.
+    #[arg(long)]
+    config: Option<PathBuf>,
     /// Unix socket to listen on. Not necessary if systemd passes the socket.
     #[arg(long)]
     listen: Option<PathBuf>,
-    /// Time between two samples, in milliseconds.
-    #[arg(long, default_value_t = 1000, value_parser = clap::value_parser!(u64).range(200..=60000))]
-    interval_ms: u64,
-    /// Directory of the FRR vty sockets.
-    #[arg(long, default_value = "/run/frr")]
-    frr_dir: PathBuf,
-    /// Read FRR at every Nth sample. Neighbor states change seldom, and a BGP summary is larger than the other reads.
-    #[arg(long, default_value_t = 5, value_parser = clap::value_parser!(u32).range(1..=3600))]
-    frr_every: u32,
+    /// Time between two samples, in milliseconds (200 to 60000, default 1000).
+    #[arg(long)]
+    interval_ms: Option<u64>,
+    /// Directory of the FRR vty sockets (default /run/frr).
+    #[arg(long)]
+    frr_dir: Option<PathBuf>,
+    /// Read FRR at every Nth sample (1 to 3600, default 5). Neighbor states change seldom.
+    #[arg(long)]
+    frr_every: Option<u32>,
+    /// Leave out the counter rules that match "FAMILY TABLE" or "FAMILY TABLE CHAIN"; "*" matches any value. Give
+    /// the option again for more patterns.
+    #[arg(long)]
+    nft_exclude: Vec<String>,
     /// Take two samples, print the lines of the second one to stdout, and stop. FRR is in both samples.
     #[arg(long)]
     once: bool,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+struct File {
+    interval_ms: Option<u64>,
+    frr_dir: Option<PathBuf>,
+    frr_every: Option<u32>,
+    nft_exclude: Option<Vec<String>>,
+}
+
+struct Settings {
+    interval: Duration,
+    frr_dir: PathBuf,
+    frr_every: u32,
+    nft_exclude: Vec<String>,
+}
+
+fn settings(args: &Args) -> Result<Settings, String> {
+    let (path, required) = match &args.config {
+        Some(p) => (p.as_path(), true),
+        None => (std::path::Path::new(DEFAULT_CONFIG), false),
+    };
+    let file: File = match std::fs::read_to_string(path) {
+        Ok(t) => toml::from_str(&t).map_err(|e| format!("{}: {e}", path.display()))?,
+        Err(e) if !required && e.kind() == io::ErrorKind::NotFound => File::default(),
+        Err(e) => return Err(format!("{}: {e}", path.display())),
+    };
+    let interval_ms = args.interval_ms.or(file.interval_ms).unwrap_or(1000);
+    if !(200..=60000).contains(&interval_ms) {
+        return Err(format!("interval-ms {interval_ms} is not in 200..=60000"));
+    }
+    let frr_every = args.frr_every.or(file.frr_every).unwrap_or(5);
+    if !(1..=3600).contains(&frr_every) {
+        return Err(format!("frr-every {frr_every} is not in 1..=3600"));
+    }
+    let nft_exclude = if args.nft_exclude.is_empty() {
+        file.nft_exclude.unwrap_or_default()
+    } else {
+        args.nft_exclude.clone()
+    };
+    if let Some(bad) = nft_exclude.iter().find(|p| !(2..=3).contains(&p.split_whitespace().count())) {
+        return Err(format!(
+            "nft-exclude {bad:?} is not \"FAMILY TABLE\" or \"FAMILY TABLE CHAIN\""
+        ));
+    }
+    Ok(Settings {
+        interval: Duration::from_millis(interval_ms),
+        frr_dir: args
+            .frr_dir
+            .clone()
+            .or(file.frr_dir)
+            .unwrap_or_else(|| PathBuf::from("/run/frr")),
+        frr_every,
+        nft_exclude,
+    })
+}
+
+/// Family, table, chain, name (the comment, or "#" and the handle) and the position among the rules with that name.
+type RuleKey = (String, String, String, String, usize);
+
+#[derive(Serialize)]
+struct RuleOut {
+    #[serde(flatten)]
+    rule: Rule,
+    pps: Option<f64>,
+    bps: Option<f64>,
+}
+
+#[derive(Serialize)]
+struct NftSection {
+    rules: Vec<RuleOut>,
+    /// Number of counter rules that the nft-exclude patterns left out.
+    excluded: usize,
+    error: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -65,10 +151,14 @@ struct Collector {
     /// Samples since the start of the connection.
     samples: u32,
     frr_time: Option<Instant>,
+    nft: Option<netlink::Socket>,
+    nft_exclude: Vec<String>,
+    /// Counter values of the previous sample, by family, table, chain, name and position among rules of that name.
+    nft_prev: HashMap<RuleKey, (u64, u64)>,
 }
 
 impl Collector {
-    fn new(frr_dir: PathBuf, frr_every: u32) -> io::Result<Self> {
+    fn new(s: &Settings) -> io::Result<Self> {
         Ok(Collector {
             links: netlink::Socket::open(0)?,
             events: netlink::Socket::open(GROUP_LINK)?,
@@ -77,10 +167,13 @@ impl Collector {
             stale: true,
             prev_time: None,
             prev: HashMap::new(),
-            frr_dir,
-            frr_every,
+            frr_dir: s.frr_dir.clone(),
+            frr_every: s.frr_every,
             samples: 0,
             frr_time: None,
+            nft: None,
+            nft_exclude: s.nft_exclude.clone(),
+            nft_prev: HashMap::new(),
         })
     }
 
@@ -92,6 +185,7 @@ impl Collector {
         self.stale = true;
         self.samples = 0;
         self.frr_time = None;
+        self.nft_prev.clear();
     }
 
     fn sample(&mut self) -> Vec<String> {
@@ -103,7 +197,9 @@ impl Collector {
             .unwrap_or(0);
         let section = self.wireguard(seconds);
         self.prev_time = Some(now);
-        let mut lines = vec![line("wireguard", time_ms, seconds.map(|s| s * 1000.0), &section)];
+        let interval_ms = seconds.map(|s| s * 1000.0);
+        let mut lines = vec![line("wireguard", time_ms, interval_ms, &section)];
+        lines.push(line("nft", time_ms, interval_ms, &self.nft(seconds)));
         // The first sample of a connection reads FRR too, so that the page has it at once.
         if self.samples.is_multiple_of(self.frr_every) {
             let interval_ms = self.frr_time.map(|t| now.duration_since(t).as_secs_f64() * 1000.0);
@@ -112,6 +208,60 @@ impl Collector {
         }
         self.samples = self.samples.wrapping_add(1);
         lines
+    }
+
+    fn nft(&mut self, seconds: Option<f64>) -> NftSection {
+        if self.nft.is_none() {
+            match netlink::Socket::open_protocol(libc::NETLINK_NETFILTER, 0) {
+                Ok(s) => self.nft = Some(s),
+                Err(e) => {
+                    return NftSection {
+                        rules: Vec::new(),
+                        excluded: 0,
+                        error: Some(format!("netfilter netlink: {e}")),
+                    };
+                }
+            }
+        }
+        let rules = match nft::counter_rules(self.nft.as_mut().expect("opened above")) {
+            Ok(r) => r,
+            Err(e) => {
+                return NftSection {
+                    rules: Vec::new(),
+                    excluded: 0,
+                    error: Some(format!("rule dump failed: {e}")),
+                };
+            }
+        };
+        let total = rules.len();
+        let rules: Vec<Rule> = rules.into_iter().filter(|r| !nft::excluded(r, &self.nft_exclude)).collect();
+        let excluded = total - rules.len();
+        // The handle changes when a table is loaded again; the comment does not. Two rules with one name in a chain
+        // are told apart by their order.
+        let mut seen: HashMap<(String, String, String, String), usize> = HashMap::new();
+        let mut prev = HashMap::new();
+        let out = rules
+            .into_iter()
+            .map(|r| {
+                let name = r.comment.clone().unwrap_or_else(|| format!("#{}", r.handle));
+                let base = (r.family.to_string(), r.table.clone(), r.chain.clone(), name);
+                let n = seen.entry(base.clone()).or_insert(0);
+                let key = (base.0, base.1, base.2, base.3, *n);
+                *n += 1;
+                let rate = |p: Option<u64>, now: u64| system::per_second(p?, now, seconds?);
+                let old = self.nft_prev.get(&key);
+                let pps = rate(old.map(|o| o.0), r.packets);
+                let bps = rate(old.map(|o| o.1), r.bytes).map(|b| b * 8.0);
+                prev.insert(key, (r.packets, r.bytes));
+                RuleOut { rule: r, pps, bps }
+            })
+            .collect();
+        self.nft_prev = prev;
+        NftSection {
+            rules: out,
+            excluded,
+            error: None,
+        }
     }
 
     fn wireguard(&mut self, seconds: Option<f64>) -> WireGuardSection {
@@ -221,8 +371,15 @@ fn serve(mut stream: UnixStream, collector: &mut Collector, interval: Duration) 
 
 fn main() -> ExitCode {
     let args = Args::parse();
-    let interval = Duration::from_millis(args.interval_ms);
-    let mut collector = match Collector::new(args.frr_dir.clone(), args.frr_every) {
+    let settings = match settings(&args) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("configuration error: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let interval = settings.interval;
+    let mut collector = match Collector::new(&settings) {
         Ok(c) => c,
         Err(e) => {
             eprintln!("cannot open a netlink socket: {e}");
@@ -262,4 +419,46 @@ fn main() -> ExitCode {
         }
     }
     ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn options_replace_the_file_and_patterns_are_checked() {
+        let dir = std::env::temp_dir().join(format!("rd-collector-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("collector.toml");
+        std::fs::write(&path, "frr-every = 10\nnft-exclude = [\"inet miniupnpd\"]\n").unwrap();
+        let args = Args {
+            config: Some(path.clone()),
+            ..Args::default()
+        };
+        let s = settings(&args).unwrap();
+        assert_eq!((s.frr_every, s.nft_exclude.clone()), (10, vec!["inet miniupnpd".to_string()]));
+        let args = Args {
+            config: Some(path.clone()),
+            nft_exclude: vec!["ip filter input".into()],
+            frr_every: Some(2),
+            ..Args::default()
+        };
+        let s = settings(&args).unwrap();
+        assert_eq!((s.frr_every, s.nft_exclude), (2, vec!["ip filter input".to_string()]));
+        let args = Args {
+            config: Some(path.clone()),
+            nft_exclude: vec!["inet".into()],
+            ..Args::default()
+        };
+        assert!(settings(&args).is_err());
+        std::fs::write(&path, "unknown = 1\n").unwrap();
+        assert!(
+            settings(&Args {
+                config: Some(path),
+                ..Args::default()
+            })
+            .is_err()
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
