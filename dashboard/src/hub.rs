@@ -1,5 +1,6 @@
 //! The newest sample, shared by all connections. The sampler runs only while a connection holds a receiver.
 
+use crate::gzip;
 use bytes::Bytes;
 use std::sync::Arc;
 use tokio::sync::watch;
@@ -9,6 +10,10 @@ pub struct Published {
     /// Number of the sample. 0 means that there is no sample yet.
     pub seq: u64,
     pub json: Bytes,
+    /// The sample as one Server-Sent Event.
+    pub event: Bytes,
+    /// `event` as a deflate part of a gzip stream (gzip.rs).
+    pub event_gzip: Bytes,
 }
 
 pub struct Hub {
@@ -64,9 +69,17 @@ impl Hub {
 
     pub fn publish(&self, json: String) {
         let seq = self.tx.borrow().seq + 1;
+        let mut event = Vec::with_capacity(json.len() + 8);
+        event.extend_from_slice(b"data: ");
+        event.extend_from_slice(json.as_bytes());
+        event.extend_from_slice(b"\n\n");
+        // One compression for each sample, shared by all connections.
+        let event_gzip = gzip::part(&event);
         self.tx.send_replace(Arc::new(Published {
             seq,
             json: Bytes::from(json),
+            event: Bytes::from(event),
+            event_gzip,
         }));
     }
 }

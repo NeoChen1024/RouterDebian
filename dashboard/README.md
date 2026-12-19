@@ -37,6 +37,8 @@ shows the namespace id instead of a name.
 - The HTTP server is hyper on a single-thread tokio runtime.
 - One task takes the samples. All connections receive the same sample through Server-Sent Events (`/events`).
   A connection receives only the newest sample, so a slow client does not make a queue.
+- The program compresses each sample once for gzip. All connections that accept gzip receive the same compressed
+  bytes ([src/gzip.rs](src/gzip.rs)). The cost of the compression does not increase with the number of connections.
 - The sample reads block, so they run on the blocking thread pool of tokio. A large route dump then does not stop
   the HTTP connections.
 - If no connection waits for samples, the sampling task stops. It starts again at the next connection.

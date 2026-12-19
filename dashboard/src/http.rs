@@ -1,8 +1,10 @@
 //! HTTP server on hyper: GET only, HTTP/1.1, a limit of open connections for each listening address.
 
+use crate::gzip;
 use crate::hub::{self, Hub};
 use crate::web::{File, Web};
 use bytes::Bytes;
+use futures_util::StreamExt;
 use http_body_util::combinators::BoxBody;
 use http_body_util::{BodyExt, Full, StreamBody};
 use hyper::body::{Frame, Incoming};
@@ -12,7 +14,7 @@ use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::{TokioIo, TokioTimer};
 use std::convert::Infallible;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 use tokio::net::TcpListener;
 use tokio::sync::Semaphore;
@@ -27,6 +29,7 @@ const MAX_BUF: usize = 16 * 1024;
 /// Time without a new sample after which an event stream sends a comment line. A comment shows a proxy that the
 /// stream is not idle.
 const KEEPALIVE: Duration = Duration::from_secs(15);
+const KEEPALIVE_EVENT: &[u8] = b": keepalive\n\n";
 const SNAPSHOT_WAIT: Duration = Duration::from_secs(5);
 
 const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; \
@@ -100,7 +103,14 @@ async fn route(req: Request<Incoming>, hub: &Hub, web: &Arc<Web>, connections_fu
             Some(json) => full(StatusCode::OK, "application/json", json),
             None => full(StatusCode::SERVICE_UNAVAILABLE, "text/plain", "no sample\n"),
         },
-        "/events" => events(hub),
+        "/events" => {
+            let gzip = req
+                .headers()
+                .get_all(header::ACCEPT_ENCODING)
+                .iter()
+                .any(|v| v.to_str().is_ok_and(gzip::accepted));
+            events(hub, gzip)
+        }
         path => {
             let (web, path) = (web.clone(), path.to_owned());
             match tokio::task::spawn_blocking(move || web.file(&path)).await {
@@ -136,25 +146,29 @@ pub fn contract(snapshot: &[u8]) -> Option<String> {
     serde_json::to_string(&serde_json::json!({"v": s.get("v"), "sections": sections})).ok()
 }
 
-fn events(hub: &Hub) -> Response<Body> {
+/// The event stream. If the client accepts gzip, the stream is gzip: a header, then the shared parts of the samples.
+fn events(hub: &Hub, gzip: bool) -> Response<Body> {
+    static KEEPALIVE_GZIP: LazyLock<Bytes> = LazyLock::new(|| gzip::part(KEEPALIVE_EVENT));
     let (rx, seen, _) = hub.join();
     // The stream holds the receiver. When the client goes, hyper drops the stream, and the registration ends.
-    let stream = futures_util::stream::unfold((rx, seen), |(mut rx, seen)| async move {
-        match timeout(KEEPALIVE, hub::next(&mut rx, seen)).await {
-            Err(_) => Some((Ok(Frame::data(Bytes::from_static(b": keepalive\n\n"))), (rx, seen))),
-            Ok(None) => None,
-            Ok(Some(p)) => {
-                let mut b = Vec::with_capacity(p.json.len() + 8);
-                b.extend_from_slice(b"data: ");
-                b.extend_from_slice(&p.json);
-                b.extend_from_slice(b"\n\n");
-                Some((Ok(Frame::data(Bytes::from(b))), (rx, p.seq)))
-            }
-        }
+    let stream = futures_util::stream::unfold((rx, seen), move |(mut rx, seen)| async move {
+        let frame = match timeout(KEEPALIVE, hub::next(&mut rx, seen)).await {
+            Err(_) if gzip => (KEEPALIVE_GZIP.clone(), seen),
+            Err(_) => (Bytes::from_static(KEEPALIVE_EVENT), seen),
+            Ok(None) => return None,
+            Ok(Some(p)) if gzip => (p.event_gzip.clone(), p.seq),
+            Ok(Some(p)) => (p.event.clone(), p.seq),
+        };
+        Some((Ok(Frame::data(frame.0)), (rx, frame.1)))
     });
-    let mut r = Response::new(BodyExt::boxed(StreamBody::new(stream)));
+    let head = futures_util::stream::iter(gzip.then(|| Ok(Frame::data(Bytes::from_static(gzip::HEADER)))));
+    let mut r = Response::new(BodyExt::boxed(StreamBody::new(head.chain(stream))));
     let h = r.headers_mut();
     h.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/event-stream"));
+    h.insert(header::VARY, HeaderValue::from_static("accept-encoding"));
+    if gzip {
+        h.insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+    }
     h.insert("x-accel-buffering", HeaderValue::from_static("no"));
     r
 }
