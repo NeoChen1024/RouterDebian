@@ -169,6 +169,10 @@ function renderInterfaces(s) {
 
 function render(s) {
   last = s;
+  if (s.host && $("host").textContent !== s.host) {
+    $("host").textContent = s.host;
+    document.title = s.host;
+  }
   renderWan(s);
   renderRoutes(s);
   renderSystem(s);
@@ -185,6 +189,4 @@ function connect() {
 
 $("show-down").addEventListener("change", () => last && renderInterfaces(last));
 window.addEventListener("resize", drawChart);
-$("host").textContent = location.hostname || "Router";
-document.title = $("host").textContent;
 connect();

@@ -12,6 +12,8 @@ const SENSOR_RESCAN: u32 = 300;
 
 #[derive(Serialize)]
 pub struct Snapshot {
+    /// Host name of the router. The page shows it, because the address in the browser can be a tunnel or a proxy.
+    pub host: Option<String>,
     pub time_ms: u64,
     /// Time since the previous sample, or null for the first sample after a start or after an idle period.
     pub interval_ms: Option<f64>,
@@ -320,6 +322,7 @@ impl Sampler {
         self.prev_cpu = cpu;
 
         Ok(Snapshot {
+            host: system::read_trim("/proc/sys/kernel/hostname"),
             time_ms: SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map(|d| d.as_millis() as u64)
