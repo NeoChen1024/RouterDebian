@@ -1,7 +1,7 @@
 //! One sample of the router state, and the rates between two samples.
 
 use crate::netlink::{self, Addr, Counters, DefaultRoute, Link};
-use crate::system::{self, CpuTimes, Memory, Sensors, Temperature};
+use crate::system::{self, CpuTimes, DiskCounters, Memory, Sensors, StatCounters, Temperature};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::io;
@@ -18,6 +18,7 @@ pub struct Snapshot {
     /// Time since the previous sample, or null for the first sample after a start or after an idle period.
     pub interval_ms: Option<f64>,
     pub wan: Wan,
+    pub disks: Vec<DiskOut>,
     pub routes: Vec<RouteOut>,
     pub interfaces: Vec<InterfaceOut>,
     pub system: SystemOut,
@@ -103,6 +104,19 @@ pub struct SystemOut {
     pub conntrack_count: Option<u64>,
     pub conntrack_max: Option<u64>,
     pub temperatures: Vec<Temperature>,
+    pub interrupts_per_s: Option<f64>,
+    pub softirqs_per_s: Option<f64>,
+    pub context_switches_per_s: Option<f64>,
+}
+
+#[derive(Serialize)]
+pub struct DiskOut {
+    pub name: String,
+    pub read_bytes_per_s: Option<f64>,
+    pub write_bytes_per_s: Option<f64>,
+    pub reads_per_s: Option<f64>,
+    pub writes_per_s: Option<f64>,
+    pub busy_percent: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -166,6 +180,11 @@ pub struct Sampler {
     /// Counters of the previous sample, by interface index.
     prev_links: HashMap<u32, Counters>,
     prev_cpu: Vec<CpuTimes>,
+    prev_stat: Option<StatCounters>,
+    prev_disks: HashMap<String, DiskCounters>,
+    /// Block devices to read. The list changes only when a device is added, so the sampler reads it again only after an
+    /// idle period and with the sensors.
+    disks: Vec<String>,
     addrs: Vec<Addr>,
     routes: Vec<DefaultRoute>,
     /// True if the addresses and the routes must be read again.
@@ -184,6 +203,9 @@ impl Sampler {
             prev_time: None,
             prev_links: HashMap::new(),
             prev_cpu: Vec::new(),
+            prev_stat: None,
+            prev_disks: HashMap::new(),
+            disks: system::block_devices(),
             addrs: Vec::new(),
             routes: Vec::new(),
             stale: true,
@@ -196,6 +218,9 @@ impl Sampler {
         self.prev_time = None;
         self.prev_links.clear();
         self.prev_cpu.clear();
+        self.prev_stat = None;
+        self.prev_disks.clear();
+        self.disks = system::block_devices();
         self.events.drain();
         self.stale = true;
         self.host = hostname();
@@ -295,9 +320,36 @@ impl Sampler {
             })
             .collect();
 
-        let cpu = system::read_trim("/proc/stat")
-            .map(|s| system::cpu_times(&s))
+        let stat = system::read_trim("/proc/stat").unwrap_or_default();
+        let cpu = system::cpu_times(&stat);
+        let counters = system::stat_counters(&stat);
+        let rate = |p: Option<u64>, n: Option<u64>| system::per_second(p?, n?, seconds?);
+        let prev = self.prev_stat.take().unwrap_or_default();
+        let interrupts_per_s = rate(prev.interrupts, counters.interrupts);
+        let softirqs_per_s = rate(prev.softirqs, counters.softirqs);
+        let context_switches_per_s = rate(prev.context_switches, counters.context_switches);
+        self.prev_stat = Some(counters);
+
+        let disk_counters = system::read_trim("/proc/diskstats")
+            .map(|t| system::diskstats(&t, &self.disks))
             .unwrap_or_default();
+        let disks = disk_counters
+            .iter()
+            .map(|(name, c)| {
+                let p = self.prev_disks.get(name);
+                let r = |f: fn(&DiskCounters) -> u64| system::per_second(f(p?), f(c), seconds?);
+                DiskOut {
+                    name: name.clone(),
+                    read_bytes_per_s: r(|d| d.sectors_read).map(|x| x * 512.0),
+                    write_bytes_per_s: r(|d| d.sectors_written).map(|x| x * 512.0),
+                    reads_per_s: r(|d| d.reads),
+                    writes_per_s: r(|d| d.writes),
+                    // io_ms per second of time, in percent. Timer edges can put it a little above 100.
+                    busy_percent: r(|d| d.io_ms).map(|ms| (ms / 10.0).min(100.0)),
+                }
+            })
+            .collect();
+        self.prev_disks = disk_counters.into_iter().collect();
         let busy: Vec<Option<f64>> = cpu
             .iter()
             .enumerate()
@@ -306,6 +358,7 @@ impl Sampler {
         self.samples = self.samples.wrapping_add(1);
         if self.samples.is_multiple_of(SENSOR_RESCAN) {
             self.sensors = Sensors::find();
+            self.disks = system::block_devices();
         }
         let system = SystemOut {
             cpu_percent: busy.first().copied().flatten(),
@@ -319,6 +372,9 @@ impl Sampler {
             conntrack_count: system::read_u64("/proc/sys/net/netfilter/nf_conntrack_count"),
             conntrack_max: system::read_u64("/proc/sys/net/netfilter/nf_conntrack_max"),
             temperatures: self.sensors.read(),
+            interrupts_per_s,
+            softirqs_per_s,
+            context_switches_per_s,
         };
 
         self.prev_time = Some(now);
@@ -332,6 +388,7 @@ impl Sampler {
                 .map(|d| d.as_millis() as u64)
                 .unwrap_or(0),
             interval_ms: seconds.map(|s| s * 1000.0),
+            disks,
             wan,
             routes,
             interfaces,

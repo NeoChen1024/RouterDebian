@@ -9,7 +9,8 @@ the project: the skill does not install it.
 |---|---|---|
 | WAN | The sum of the rates of the WAN interfaces, a graph of the last 300 samples, and the byte totals | rtnetlink link dump |
 | Default routes | The IPv4 and IPv6 default routes of all routing tables, with their next hops | rtnetlink route dump |
-| System | CPU use (total and per CPU), load, memory, conntrack entries, uptime, temperatures | `/proc`, `/sys/class/hwmon`, `/sys/class/thermal` |
+| System | CPU use (total and per CPU), load average (1, 5 and 15 min), interrupts, softirqs and context switches per second, memory, conntrack entries, uptime, temperatures | `/proc`, `/sys/class/hwmon`, `/sys/class/thermal` |
+| Disks | Read and write bytes per second, reads and writes per second, and busy time of each whole block device (no partitions, loop or RAM devices) | `/proc/diskstats`, `/sys/block` |
 | Interfaces | State, rates, packet rates, errors, drops and addresses of each interface | rtnetlink link and address dumps |
 
 The page hides interfaces that are down, but it always shows the WAN interfaces. A check box shows all interfaces.

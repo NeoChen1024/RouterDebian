@@ -34,6 +34,88 @@ pub fn cpu_times(stat: &str) -> Vec<CpuTimes> {
     out
 }
 
+/// System-wide event counters of /proc/stat.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct StatCounters {
+    pub interrupts: Option<u64>,
+    pub softirqs: Option<u64>,
+    pub context_switches: Option<u64>,
+}
+
+/// The first number of the "intr", "softirq" and "ctxt" lines: the totals over all interrupts or softirqs
+/// (proc_stat(5), man-pages 6.20).
+pub fn stat_counters(stat: &str) -> StatCounters {
+    let first = |rest: &str| rest.split_ascii_whitespace().next().and_then(|x| x.parse().ok());
+    let mut c = StatCounters::default();
+    for line in stat.lines() {
+        if let Some(rest) = line.strip_prefix("intr ") {
+            c.interrupts = first(rest);
+        } else if let Some(rest) = line.strip_prefix("softirq ") {
+            c.softirqs = first(rest);
+        } else if let Some(rest) = line.strip_prefix("ctxt ") {
+            c.context_switches = first(rest);
+        }
+    }
+    c
+}
+
+/// Counters of one block device in /proc/diskstats. A sector in this file is 512 bytes for every device.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DiskCounters {
+    pub reads: u64,
+    pub sectors_read: u64,
+    pub writes: u64,
+    pub sectors_written: u64,
+    /// Time with at least one request in progress, in ms.
+    pub io_ms: u64,
+}
+
+/// Counters of the devices in `names`, in the order of the file. After the major number, the minor number and the
+/// name, the fields are: reads, reads merged, sectors read, ms reading, writes, writes merged, sectors written,
+/// ms writing, requests in progress, ms doing I/O, and more.
+pub fn diskstats(text: &str, names: &[String]) -> Vec<(String, DiskCounters)> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let mut f = line.split_ascii_whitespace().skip(2);
+        let Some(name) = f.next() else { continue };
+        if !names.iter().any(|n| n == name) {
+            continue;
+        }
+        let v: Vec<u64> = f.take(10).map(|x| x.parse().unwrap_or(0)).collect();
+        if v.len() < 10 {
+            continue;
+        }
+        out.push((
+            name.to_owned(),
+            DiskCounters {
+                reads: v[0],
+                sectors_read: v[2],
+                writes: v[4],
+                sectors_written: v[6],
+                io_ms: v[9],
+            },
+        ));
+    }
+    out
+}
+
+/// Whole block devices: the entries of /sys/block, without loop and RAM devices. Partitions are not in /sys/block.
+pub fn block_devices() -> Vec<String> {
+    read_dir_sorted("/sys/block")
+        .iter()
+        .map(|p| file_name(p))
+        .filter(|n| !n.starts_with("loop") && !n.starts_with("ram"))
+        .collect()
+}
+
+/// Rate per second of a counter between two readings, or None if the counter went down.
+pub fn per_second(prev: u64, now: u64, seconds: f64) -> Option<f64> {
+    if seconds <= 0.0 {
+        return None;
+    }
+    Some(now.checked_sub(prev)? as f64 / seconds)
+}
+
 /// Busy share in percent between two readings, or None if the counters did not advance.
 pub fn busy_percent(prev: &CpuTimes, now: &CpuTimes) -> Option<f64> {
     let total = now.total.checked_sub(prev.total)?;
@@ -149,6 +231,31 @@ mod tests {
         let t = cpu_times(stat);
         assert_eq!(t.len(), 2);
         assert_eq!(t[0], CpuTimes { busy: 15, total: 100 });
+    }
+
+    #[test]
+    fn stat_counters_read_the_first_number_of_each_line() {
+        let stat = "cpu  1 2 3 4 5 6 7 8 0 0\nintr 1000 5 0 7\nctxt 2000\nbtime 1\nsoftirq 300 1 2\n";
+        let c = stat_counters(stat);
+        assert_eq!(
+            (c.interrupts, c.softirqs, c.context_switches),
+            (Some(1000), Some(300), Some(2000))
+        );
+    }
+
+    #[test]
+    fn diskstats_keeps_the_named_devices_only() {
+        // Line format of Linux 5.5 and later: 17 numbers after the name.
+        let text = "   8       0 sda 10 1 200 3 20 2 400 5 0 60 70 0 0 0 0 0 0\n   8       1 sda1 9 0 180 3 19 0 380 5 0 55 60 0 0 0 0 0 0\n";
+        let d = diskstats(text, &["sda".to_string()]);
+        let want = DiskCounters {
+            reads: 10,
+            sectors_read: 200,
+            writes: 20,
+            sectors_written: 400,
+            io_ms: 60,
+        };
+        assert_eq!(d, vec![("sda".to_string(), want)]);
     }
 
     #[test]

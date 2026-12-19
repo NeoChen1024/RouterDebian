@@ -30,6 +30,10 @@ function bytes(v) {
   return v.toFixed(i ? 1 : 0) + " " + u[i];
 }
 
+function count(v) { return v === null || v === undefined ? "–" : Math.round(v).toLocaleString("en-US"); }
+
+function bytesPerSecond(v) { return v === null || v === undefined ? "–" : bytes(v) + "/s"; }
+
 function num(v, d) { return v === null || v === undefined ? "–" : v.toFixed(d); }
 
 function duration(s) {
@@ -121,7 +125,10 @@ function renderSystem(s) {
     bars.append(b);
   }
   tiles.push(tile("CPU", num(y.cpu_percent, 0) + " %", y.cpus_percent.length > 1 ? bars : null));
-  if (y.load) tiles.push(tile("Load", y.load.map((v) => v.toFixed(2)).join(" ")));
+  if (y.load) tiles.push(tile("Load (1, 5, 15 min)", y.load.map((v) => v.toFixed(2)).join(" ")));
+  tiles.push(tile("Interrupts", count(y.interrupts_per_s) + " /s"));
+  tiles.push(tile("Softirqs", count(y.softirqs_per_s) + " /s"));
+  tiles.push(tile("Context switches", count(y.context_switches_per_s) + " /s"));
   const m = y.memory;
   if (m.total_kib) tiles.push(tile("Memory used", bytes((m.total_kib - (m.available_kib || 0)) * 1024) + " / " + bytes(m.total_kib * 1024)));
   if (y.conntrack_count !== null) tiles.push(tile("Conntrack", y.conntrack_count + (y.conntrack_max ? " / " + y.conntrack_max : "")));
@@ -167,6 +174,16 @@ function renderInterfaces(s) {
   tb.replaceChildren(...rows);
 }
 
+function renderDisks(s) {
+  const rows = s.disks.map((d) => {
+    const tr = el("tr");
+    tr.append(el("td", d.name), el("td", bytesPerSecond(d.read_bytes_per_s), "num"), el("td", bytesPerSecond(d.write_bytes_per_s), "num"));
+    tr.append(el("td", num(d.reads_per_s, 0), "num"), el("td", num(d.writes_per_s, 0), "num"), el("td", d.busy_percent === null ? "–" : d.busy_percent.toFixed(0) + " %", "num"));
+    return tr;
+  });
+  $("disks").tBodies[0].replaceChildren(...rows);
+}
+
 function render(s) {
   last = s;
   if (s.host && $("host").textContent !== s.host) {
@@ -176,6 +193,7 @@ function render(s) {
   renderWan(s);
   renderRoutes(s);
   renderSystem(s);
+  renderDisks(s);
   renderInterfaces(s);
 }
 
