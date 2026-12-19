@@ -58,3 +58,9 @@ td.addrs { white-space: normal; font-family: ui-monospace, monospace; font-size:
 .tile .value, .tile .sub { text-align: right; }
 .tile .sensors, .tile .sensors summary { text-align: right; }
 .tile .sensors div { text-align: left; }
+/* The WAN rates have a fixed width: the widest text of bits() is 11 characters ("88.8 Mbit/s"), and the upload
+   block must not move when the download value gets longer. The block is as wide as the value, so the small lines
+   end at the same right edge as the value. */
+.rate .value { display: block; width: 11ch; text-align: right; }
+.rate .pps { text-align: right; }
+.rate { width: max-content; }

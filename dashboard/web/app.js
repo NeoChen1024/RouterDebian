@@ -125,6 +125,8 @@ function renderWan(s) {
   $("wan-rx").textContent = rated ? bits(w.rx_bps) : "–";
   $("wan-tx").textContent = rated ? bits(w.tx_bps) : "–";
   $("wan-rx-pps").textContent = rated ? packets(w.rx_pps) : "–";
+  $("wan-rx-total").textContent = bytes(w.rx_bytes) + " total";
+  $("wan-tx-total").textContent = bytes(w.tx_bytes) + " total";
   $("wan-tx-pps").textContent = rated ? packets(w.tx_pps) : "–";
   if (rated) {
     history.push({ rx: w.rx_bps, tx: w.tx_bps });
@@ -132,7 +134,7 @@ function renderWan(s) {
   }
   const notes = [];
   if (!w.interfaces.length) notes.push("No WAN interface is configured (--wan).");
-  else notes.push("Sum of " + w.interfaces.join(", ") + ". Since interface creation: down " + bytes(w.rx_bytes) + ", up " + bytes(w.tx_bytes) + ".");
+  else notes.push("Sum of " + w.interfaces.join(", ") + ". Totals since the interfaces were created.");
   if (w.missing.length) notes.push("Missing: " + w.missing.join(", ") + ".");
   if (rated && w.no_rate.length) notes.push("No rate this second: " + w.no_rate.join(", ") + ".");
   const n = $("wan-note");
@@ -204,8 +206,14 @@ function renderSystem(s) {
   cpu.append(pairs([["user", mode("user")], ["sys", mode("system")], ["softirq", mode("softirq")],
     ["iowait", mode("iowait")], ["irq", mode("irq")], ["steal", mode("steal")]], 3));
   tiles.push(tile("CPU", num(y.cpu_percent, 0) + " %", cpu));
-  if (y.load) tiles.push(tile("Load (1, 5, 15 min)", y.load.map((v) => v.toFixed(2)).join(" "), y.procs_total ? sub(y.procs_running + " running · " + count(y.procs_total) + " tasks") : null));
-  const share = (label, used, total, unit) => tile(label, percentOf(used, total), sub(bytes(used * unit) + " of " + bytes(total * unit)));
+  // Two values that change never share one line: the longer one would push the other.
+  if (y.load) {
+    const extra = el("div");
+    extra.append(pairs([["1 min", y.load[0].toFixed(2)], ["5 min", y.load[1].toFixed(2)], ["15 min", y.load[2].toFixed(2)]], 3));
+    extra.append(pairs([["running", y.procs_running === null ? "–" : count(y.procs_running)], ["tasks", y.procs_total === null ? "–" : count(y.procs_total)]], 2));
+    tiles.push(tile("Load", y.load[0].toFixed(2), extra));
+  }
+  const share = (label, used, total, unit) => tile(label, percentOf(used, total), pairs([["used", bytes(used * unit)], ["total", bytes(total * unit)]], 2));
   const mem = y.memory;
   if (mem.total_kib) tiles.push(share("Memory used", mem.total_kib - (mem.available_kib || 0), mem.total_kib, 1024));
   if (mem.swap_total_kib !== undefined && mem.swap_total_kib !== null) {
@@ -219,12 +227,13 @@ function renderSystem(s) {
     const busiest = s.disks.reduce((a, d) => ((d.busy_percent ?? -1) > (a.busy_percent ?? -1) ? d : a));
     const extra = el("div");
     extra.append(pairs([["read", bytesPerSecond(r)], ["write", bytesPerSecond(w)]], 2));
-    extra.append(sub(busiest.busy_percent === null ? "busiest: –" : "busiest: " + busiest.name + " " + busiest.busy_percent.toFixed(0) + " %"));
+    const known = busiest.busy_percent !== null;
+    extra.append(pairs([["busiest", known ? busiest.name : "–"], ["busy", known ? busiest.busy_percent.toFixed(0) + " %" : "–"]], 2));
     tiles.push(tile("Disk I/O", r === null ? "–" : bytesPerSecond(r + w), extra));
   }
   // No main value: none of the three counts is the sum or the most important one.
   tiles.push(tile("Events per second", "", pairs([["interrupts", count(y.interrupts_per_s)], ["softirqs", count(y.softirqs_per_s)], ["context switches", count(y.context_switches_per_s)]], 1)));
-  if (y.conntrack_count !== null) tiles.push(tile("Conntrack entries", count(y.conntrack_count), y.conntrack_max ? sub("of " + count(y.conntrack_max) + " · " + percentOf(y.conntrack_count, y.conntrack_max)) : null));
+  if (y.conntrack_count !== null) tiles.push(tile("Conntrack entries", count(y.conntrack_count), y.conntrack_max ? pairs([["max", count(y.conntrack_max)], ["used", percentOf(y.conntrack_count, y.conntrack_max)]], 2) : null));
   tiles.push(tile("Uptime", duration(y.uptime_s)));
   if (y.temperatures.length) {
     // One tile: a router can have many sensors, and the highest value is the one to watch.
@@ -316,7 +325,8 @@ function smallTable(title, columns, rows) {
   const table = el("table");
   table.dataset.key = "frr-" + title;
   const head = el("tr");
-  for (const c of columns) head.append(el("th", c));
+  // A column is a name, or [name, class] for a number column.
+  for (const c of columns) head.append(Array.isArray(c) ? el("th", c[0], c[1]) : el("th", c));
   const thead = el("thead");
   thead.append(head);
   const tbody = el("tbody");
@@ -337,11 +347,11 @@ function renderFrr(v) {
   $("frr-note").textContent = f.errors.join(" ");
   const parts = [];
   if (f.bgp.length) {
-    parts.push(smallTable("BGP", ["Peer", "Name", "AS", "Family", "State", "Up", "Prefixes in / out"], f.bgp.map((p) => [
+    parts.push(smallTable("BGP", ["Peer", "Name", "AS", "Family", "State", "Up", ["Prefixes in", "num"], ["Prefixes out", "num"]], f.bgp.map((p) => [
       p.peer, [p.description || p.hostname || "", "dim"], p.remote_as === null ? "–" : String(p.remote_as), [p.family, "dim"],
       [p.state || "–", stateClass(p.state, ["Established"])],
       p.state === "Established" && p.uptime_ms !== null ? age(p.uptime_ms / 1000) : "–",
-      (p.prefixes_received ?? "–") + " / " + (p.prefixes_sent ?? "–"),
+      [p.prefixes_received === null ? "–" : count(p.prefixes_received), "num"], [p.prefixes_sent === null ? "–" : count(p.prefixes_sent), "num"],
     ])));
   }
   if (f.ospf.length) {
