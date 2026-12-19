@@ -1,124 +1,143 @@
-//! A minimal HTTP/1.1 server: GET only, one thread per connection, no keep-alive.
+//! HTTP server on hyper: GET only, HTTP/1.1, a limit of open connections for each listening address.
 
-use crate::hub::Hub;
-use std::io::{self, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use crate::hub::{self, Hub};
+use bytes::Bytes;
+use http_body_util::combinators::BoxBody;
+use http_body_util::{BodyExt, Full, StreamBody};
+use hyper::body::{Frame, Incoming};
+use hyper::header::{self, HeaderValue};
+use hyper::server::conn::http1;
+use hyper::service::service_fn;
+use hyper::{Method, Request, Response, StatusCode};
+use hyper_util::rt::{TokioIo, TokioTimer};
+use std::convert::Infallible;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::thread;
 use std::time::Duration;
+use tokio::net::TcpListener;
+use tokio::sync::Semaphore;
+use tokio::time::timeout;
 
-const INDEX_HTML: &str = include_str!("web/index.html");
-const APP_JS: &str = include_str!("web/app.js");
-const STYLE_CSS: &str = include_str!("web/style.css");
+type Body = BoxBody<Bytes, Infallible>;
 
-const MAX_HEAD: usize = 8192;
-const IO_TIMEOUT: Duration = Duration::from_secs(5);
+const INDEX_HTML: &[u8] = include_bytes!("web/index.html");
+const APP_JS: &[u8] = include_bytes!("web/app.js");
+const STYLE_CSS: &[u8] = include_bytes!("web/style.css");
+
+/// Time for a client to send the request head.
+const HEAD_TIMEOUT: Duration = Duration::from_secs(5);
+/// Read buffer limit of hyper; hyper does not accept a value below 8192 bytes.
+const MAX_BUF: usize = 16 * 1024;
 /// Time without a new sample after which an event stream sends a comment line. A comment shows a proxy that the
 /// stream is not idle.
 const KEEPALIVE: Duration = Duration::from_secs(15);
+const SNAPSHOT_WAIT: Duration = Duration::from_secs(5);
 
-const SECURITY_HEADERS: &str = "X-Content-Type-Options: nosniff\r\n\
-     Referrer-Policy: no-referrer\r\n\
-     Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; \
-     img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n";
+const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; \
+                   frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
-pub fn serve(listener: TcpListener, hub: Arc<Hub>, max_connections: usize) {
-    let active = Arc::new(AtomicUsize::new(0));
-    for stream in listener.incoming() {
-        let Ok(stream) = stream else { continue };
-        if active.fetch_add(1, Ordering::SeqCst) >= max_connections {
-            active.fetch_sub(1, Ordering::SeqCst);
-            let _ = reply(&stream, "503 Service Unavailable", "text/plain", b"too many connections\n");
-            continue;
-        }
-        let (hub, done) = (hub.clone(), active.clone());
-        let spawned = thread::Builder::new().name("http".into()).spawn(move || {
-            let _ = handle(stream, &hub);
-            done.fetch_sub(1, Ordering::SeqCst);
-        });
-        if spawned.is_err() {
-            active.fetch_sub(1, Ordering::SeqCst);
-        }
-    }
-}
-
-fn handle(mut stream: TcpStream, hub: &Hub) -> io::Result<()> {
-    stream.set_read_timeout(Some(IO_TIMEOUT))?;
-    stream.set_write_timeout(Some(IO_TIMEOUT))?;
-    let head = read_head(&mut stream)?;
-    let line = head.lines().next().unwrap_or("");
-    let mut parts = line.split(' ');
-    let (method, target) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
-    if method != "GET" {
-        return reply(&stream, "405 Method Not Allowed", "text/plain", b"GET only\n");
-    }
-    let path = target.split('?').next().unwrap_or("");
-    match path {
-        "/" | "/index.html" => reply(&stream, "200 OK", "text/html; charset=utf-8", INDEX_HTML.as_bytes()),
-        "/app.js" => reply(&stream, "200 OK", "text/javascript; charset=utf-8", APP_JS.as_bytes()),
-        "/style.css" => reply(&stream, "200 OK", "text/css; charset=utf-8", STYLE_CSS.as_bytes()),
-        "/snapshot.json" => {
-            let (_client, mut seen, idle) = hub.join();
-            if idle {
-                // The first sample after an idle period has no rates.
-                seen = hub.wait_next(seen, Duration::from_secs(5)).map_or(seen, |(seq, _)| seq);
-            }
-            match hub.wait_next(seen, Duration::from_secs(5)) {
-                Some((_, json)) => reply(&stream, "200 OK", "application/json", json.as_bytes()),
-                None => reply(&stream, "503 Service Unavailable", "text/plain", b"no sample\n"),
-            }
-        }
-        "/events" => events(stream, hub),
-        _ => reply(&stream, "404 Not Found", "text/plain", b"not found\n"),
-    }
-}
-
-fn read_head(stream: &mut TcpStream) -> io::Result<String> {
-    let mut buf = Vec::with_capacity(1024);
-    let mut chunk = [0u8; 1024];
-    while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
-        if buf.len() > MAX_HEAD {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "request head too long"));
-        }
-        let n = stream.read(&mut chunk)?;
-        if n == 0 {
-            return Err(io::ErrorKind::UnexpectedEof.into());
-        }
-        buf.extend_from_slice(&chunk[..n]);
-    }
-    Ok(String::from_utf8_lossy(&buf).into_owned())
-}
-
-fn reply(mut stream: &TcpStream, status: &str, content_type: &str, body: &[u8]) -> io::Result<()> {
-    let head = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\n\
-         {SECURITY_HEADERS}Connection: close\r\n\r\n",
-        body.len()
-    );
-    stream.write_all(head.as_bytes())?;
-    stream.write_all(body)?;
-    stream.flush()
-}
-
-fn events(mut stream: TcpStream, hub: &Hub) -> io::Result<()> {
-    let (_client, mut seen, _) = hub.join();
-    let head = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nX-Accel-Buffering: no\r\n\
-         {SECURITY_HEADERS}Connection: close\r\n\r\n"
-    );
-    stream.write_all(head.as_bytes())?;
+pub async fn serve(listener: TcpListener, hub: Arc<Hub>, max_connections: usize) {
+    let slots = Arc::new(Semaphore::new(max_connections));
     loop {
-        match hub.wait_next(seen, KEEPALIVE) {
-            Some((seq, json)) => {
-                seen = seq;
-                stream.write_all(b"data: ")?;
-                stream.write_all(json.as_bytes())?;
-                stream.write_all(b"\n\n")?;
+        let stream = match listener.accept().await {
+            Ok((s, _)) => s,
+            Err(e) => {
+                // For example EMFILE: wait, so that the loop does not spin.
+                eprintln!("accept failed: {e}");
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                continue;
             }
-            None => stream.write_all(b": keepalive\n\n")?,
-        }
-        // A client that does not read makes write_all fail after IO_TIMEOUT, and the thread ends.
-        stream.flush()?;
+        };
+        let permit = slots.clone().try_acquire_owned().ok();
+        let hub = hub.clone();
+        tokio::spawn(async move {
+            let full = permit.is_none();
+            let service = service_fn(move |req| {
+                let hub = hub.clone();
+                async move { Ok::<_, Infallible>(route(req, &hub, full).await) }
+            });
+            let _ = http1::Builder::new()
+                .timer(TokioTimer::new())
+                .header_read_timeout(HEAD_TIMEOUT)
+                .max_buf_size(MAX_BUF)
+                .serve_connection(TokioIo::new(stream), service)
+                .await;
+            drop(permit);
+        });
     }
+}
+
+fn full(status: StatusCode, content_type: &'static str, body: impl Into<Bytes>) -> Response<Body> {
+    let mut r = Response::new(Full::new(body.into()).boxed());
+    *r.status_mut() = status;
+    r.headers_mut()
+        .insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
+    r
+}
+
+fn secure(mut r: Response<Body>) -> Response<Body> {
+    let h = r.headers_mut();
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    h.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(CSP));
+    r
+}
+
+async fn route(req: Request<Incoming>, hub: &Hub, connections_full: bool) -> Response<Body> {
+    if connections_full {
+        let mut r = full(StatusCode::SERVICE_UNAVAILABLE, "text/plain", "too many connections\n");
+        r.headers_mut().insert(header::CONNECTION, HeaderValue::from_static("close"));
+        return secure(r);
+    }
+    if req.method() != Method::GET {
+        let mut r = full(StatusCode::METHOD_NOT_ALLOWED, "text/plain", "GET only\n");
+        r.headers_mut().insert(header::ALLOW, HeaderValue::from_static("GET"));
+        return secure(r);
+    }
+    secure(match req.uri().path() {
+        "/" | "/index.html" => full(StatusCode::OK, "text/html; charset=utf-8", INDEX_HTML),
+        "/app.js" => full(StatusCode::OK, "text/javascript; charset=utf-8", APP_JS),
+        "/style.css" => full(StatusCode::OK, "text/css; charset=utf-8", STYLE_CSS),
+        "/snapshot.json" => snapshot(hub).await,
+        "/events" => events(hub),
+        _ => full(StatusCode::NOT_FOUND, "text/plain", "not found\n"),
+    })
+}
+
+async fn snapshot(hub: &Hub) -> Response<Body> {
+    let (mut rx, mut seen, idle) = hub.join();
+    let wait = async {
+        if idle {
+            // The first sample after an idle period has no rates.
+            seen = hub::next(&mut rx, seen).await?.seq;
+        }
+        hub::next(&mut rx, seen).await
+    };
+    match timeout(SNAPSHOT_WAIT, wait).await {
+        Ok(Some(p)) => full(StatusCode::OK, "application/json", p.json.clone()),
+        _ => full(StatusCode::SERVICE_UNAVAILABLE, "text/plain", "no sample\n"),
+    }
+}
+
+fn events(hub: &Hub) -> Response<Body> {
+    let (rx, seen, _) = hub.join();
+    // The stream holds the receiver. When the client goes, hyper drops the stream, and the registration ends.
+    let stream = futures_util::stream::unfold((rx, seen), |(mut rx, seen)| async move {
+        match timeout(KEEPALIVE, hub::next(&mut rx, seen)).await {
+            Err(_) => Some((Ok(Frame::data(Bytes::from_static(b": keepalive\n\n"))), (rx, seen))),
+            Ok(None) => None,
+            Ok(Some(p)) => {
+                let mut b = Vec::with_capacity(p.json.len() + 8);
+                b.extend_from_slice(b"data: ");
+                b.extend_from_slice(&p.json);
+                b.extend_from_slice(b"\n\n");
+                Some((Ok(Frame::data(Bytes::from(b))), (rx, p.seq)))
+            }
+        }
+    });
+    let mut r = Response::new(BodyExt::boxed(StreamBody::new(stream)));
+    let h = r.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/event-stream"));
+    h.insert("x-accel-buffering", HeaderValue::from_static("no"));
+    r
 }

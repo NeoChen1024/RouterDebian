@@ -21,12 +21,16 @@ shows the namespace id instead of a name.
 - The program starts no other program. It reads the kernel through rtnetlink sockets, `/proc` and `/sys`.
 - The program needs no capability. A user with no capability can read the rtnetlink dumps of links, addresses and
   routes (lab, Debian 13, Linux 6.12.122+deb13-amd64).
-- One thread takes the samples. All connections receive the same sample through Server-Sent Events (`/events`).
-- If no connection waits for samples, the sampling thread stops. It starts again at the next connection.
+- The HTTP server is hyper on a single-thread tokio runtime.
+- One task takes the samples. All connections receive the same sample through Server-Sent Events (`/events`).
+  A connection receives only the newest sample, so a slow client does not make a queue.
+- The sample reads block, so they run on the blocking thread pool of tokio. A large route dump then does not stop
+  the HTTP connections.
+- If no connection waits for samples, the sampling task stops. It starts again at the next connection.
 - The program reads the link counters at each sample. It reads the addresses and the routes again only after a
   netlink notification about a change.
 - The program keeps no history and writes no file. The page keeps the graph data in the browser.
-- The HTTP server accepts only GET. It closes each connection after the reply, except `/events`.
+- The HTTP server accepts only GET, with HTTP/1.1. If all connections of an address are in use, it replies 503.
 
 The route dump contains all routes of all tables, because the kernel cannot filter a dump by prefix length. A router
 with a full BGP table therefore makes a large dump after each route change.

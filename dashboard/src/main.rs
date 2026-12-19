@@ -11,11 +11,11 @@ use clap::Parser;
 use config::Args;
 use hub::Hub;
 use sample::Sampler;
-use std::net::TcpListener;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
+use tokio::net::TcpListener;
 
 fn main() -> ExitCode {
     let args = Args::parse();
@@ -52,9 +52,24 @@ fn main() -> ExitCode {
         };
     }
 
-    let hub = Arc::new(Hub::default());
+    let runtime = match tokio::runtime::Builder::new_current_thread()
+        .enable_io()
+        .enable_time()
+        .build()
+    {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("cannot start the runtime: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    runtime.block_on(run(settings, sampler, interval))
+}
+
+async fn run(settings: config::Settings, mut sampler: Sampler, interval: Duration) -> ExitCode {
+    let hub = Arc::new(Hub::new());
     for addr in &settings.listen {
-        let listener = match TcpListener::bind(addr) {
+        let listener = match TcpListener::bind(addr).await {
             Ok(l) => l,
             Err(e) => {
                 eprintln!("cannot listen on {addr}: {e}");
@@ -62,11 +77,7 @@ fn main() -> ExitCode {
             }
         };
         eprintln!("listening on http://{addr}/");
-        let (hub, max) = (hub.clone(), settings.max_connections);
-        thread::Builder::new()
-            .name("accept".into())
-            .spawn(move || http::serve(listener, hub, max))
-            .expect("cannot start a thread");
+        tokio::spawn(http::serve(listener, hub.clone(), settings.max_connections));
     }
     if settings.wan.is_empty() {
         eprintln!("no WAN interface (wan, --wan): the WAN total stays zero");
@@ -74,12 +85,28 @@ fn main() -> ExitCode {
 
     let mut next = Instant::now();
     loop {
-        if hub.wait_for_clients() {
-            sampler.reset();
+        if hub.wait_for_clients().await {
             next = Instant::now();
+            sampler.reset();
         }
-        match sampler.sample() {
-            Ok(s) => hub.publish(serde_json::to_string(&s).expect("a snapshot always serializes")),
+        // The netlink dumps and the file reads block. They run on the blocking pool, so that a large dump does not
+        // stop the HTTP connections.
+        let task = tokio::task::spawn_blocking(move || {
+            let result = sampler
+                .sample()
+                .map(|s| serde_json::to_string(&s).expect("a snapshot always serializes"));
+            (sampler, result)
+        });
+        let result;
+        (sampler, result) = match task.await {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("sample task failed: {e}");
+                return ExitCode::FAILURE;
+            }
+        };
+        match result {
+            Ok(json) => hub.publish(json),
             Err(e) => eprintln!("sample failed: {e}"),
         }
         // Keep a fixed schedule. If a sample was late by more than one interval, start the schedule again.
@@ -88,6 +115,6 @@ fn main() -> ExitCode {
         if next <= now {
             next = now + interval;
         }
-        thread::sleep(next - now);
+        tokio::time::sleep_until(next.into()).await;
     }
 }
