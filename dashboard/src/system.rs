@@ -8,6 +8,40 @@ use std::path::PathBuf;
 pub struct CpuTimes {
     pub busy: u64,
     pub total: u64,
+    /// user, nice, system, idle, iowait, irq, softirq, steal (fewer on old kernels).
+    pub modes: Vec<u64>,
+}
+
+/// Share of the CPU time in each mode between two readings, in percent. idle is not listed.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct CpuModes {
+    pub user: f64,
+    pub nice: f64,
+    pub system: f64,
+    pub iowait: f64,
+    pub irq: f64,
+    pub softirq: f64,
+    pub steal: f64,
+}
+
+pub fn modes_percent(prev: &CpuTimes, now: &CpuTimes) -> Option<CpuModes> {
+    let total = now.total.checked_sub(prev.total).filter(|&t| t > 0)? as f64;
+    let share = |i: usize| -> Option<f64> {
+        let (a, b) = (
+            prev.modes.get(i).copied().unwrap_or(0),
+            now.modes.get(i).copied().unwrap_or(0),
+        );
+        Some(100.0 * b.checked_sub(a)? as f64 / total)
+    };
+    Some(CpuModes {
+        user: share(0)?,
+        nice: share(1)?,
+        system: share(2)?,
+        iowait: share(4)?,
+        irq: share(5)?,
+        softirq: share(6)?,
+        steal: share(7)?,
+    })
 }
 
 /// Times of the "cpu" line and of each "cpuN" line of /proc/stat, in clock ticks.
@@ -29,6 +63,7 @@ pub fn cpu_times(stat: &str) -> Vec<CpuTimes> {
         out.push(CpuTimes {
             busy: total - idle,
             total,
+            modes: v,
         });
     }
     out
@@ -131,6 +166,8 @@ pub fn busy_percent(prev: &CpuTimes, now: &CpuTimes) -> Option<f64> {
 pub struct Memory {
     pub total_kib: Option<u64>,
     pub available_kib: Option<u64>,
+    pub swap_total_kib: Option<u64>,
+    pub swap_free_kib: Option<u64>,
 }
 
 pub fn memory(meminfo: &str) -> Memory {
@@ -143,6 +180,8 @@ pub fn memory(meminfo: &str) -> Memory {
         match key {
             "MemTotal:" => m.total_kib = Some(v),
             "MemAvailable:" => m.available_kib = Some(v),
+            "SwapTotal:" => m.swap_total_kib = Some(v),
+            "SwapFree:" => m.swap_free_kib = Some(v),
             _ => {}
         }
     }
@@ -223,6 +262,24 @@ pub fn read_u64(path: &str) -> Option<u64> {
 }
 
 /// The three load averages of /proc/loadavg.
+/// Runnable and all processes (threads included): the fourth field "R/T" of /proc/loadavg.
+pub fn processes(loadavg: &str) -> Option<(u64, u64)> {
+    let (r, t) = loadavg.split_ascii_whitespace().nth(3)?.split_once('/')?;
+    Some((r.parse().ok()?, t.parse().ok()?))
+}
+
+/// Size and space for unprivileged users of the file system of `path`, in bytes (statvfs(3)).
+pub fn filesystem(path: &str) -> Option<(u64, u64)> {
+    let c = std::ffi::CString::new(path).ok()?;
+    // SAFETY: statvfs is plain data; the call fills it, and the result is checked.
+    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
+        return None;
+    }
+    let frsize = st.f_frsize as u64;
+    Some((st.f_blocks as u64 * frsize, st.f_bavail as u64 * frsize))
+}
+
 pub fn load(loadavg: &str) -> Option<[f64; 3]> {
     let mut f = loadavg.split_ascii_whitespace().map(|x| x.parse().ok());
     Some([f.next()??, f.next()??, f.next()??])
@@ -238,7 +295,7 @@ mod tests {
         let stat = "cpu  10 0 5 80 5 0 0 0 3 0\ncpu0 10 0 5 80 5 0 0 0 3 0\nintr 1 2\n";
         let t = cpu_times(stat);
         assert_eq!(t.len(), 2);
-        assert_eq!(t[0], CpuTimes { busy: 15, total: 100 });
+        assert_eq!((t[0].busy, t[0].total), (15, 100));
     }
 
     #[test]
@@ -268,8 +325,27 @@ mod tests {
 
     #[test]
     fn busy_percent_is_none_without_progress() {
-        let a = CpuTimes { busy: 15, total: 100 };
+        let a = CpuTimes {
+            busy: 15,
+            total: 100,
+            modes: vec![10, 0, 5, 80, 5, 0, 0, 0],
+        };
         assert_eq!(busy_percent(&a, &a), None);
-        assert_eq!(busy_percent(&a, &CpuTimes { busy: 40, total: 200 }), Some(25.0));
+        // 100 more ticks: user 10, system 5, softirq 10, idle 75.
+        let b = CpuTimes {
+            busy: 40,
+            total: 200,
+            modes: vec![20, 0, 10, 155, 5, 0, 10, 0],
+        };
+        assert_eq!(busy_percent(&a, &b), Some(25.0));
+        let m = modes_percent(&a, &b).unwrap();
+        assert_eq!((m.user, m.system, m.softirq, m.iowait), (10.0, 5.0, 10.0, 0.0));
+    }
+
+    #[test]
+    fn memory_swap_and_processes() {
+        let m = memory("MemTotal: 100 kB\nMemAvailable: 40 kB\nSwapTotal: 50 kB\nSwapFree: 30 kB\n");
+        assert_eq!((m.swap_total_kib, m.swap_free_kib), (Some(50), Some(30)));
+        assert_eq!(processes("0.10 0.20 0.30 3/412 9876"), Some((3, 412)));
     }
 }

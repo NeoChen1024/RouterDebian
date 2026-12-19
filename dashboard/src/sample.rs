@@ -2,7 +2,7 @@
 
 use crate::netlink::{self, Addr, Counters, DefaultRoute, Link};
 use crate::snapshot::Section;
-use crate::system::{self, CpuTimes, DiskCounters, Memory, Sensors, StatCounters, Temperature};
+use crate::system::{self, CpuModes, CpuTimes, DiskCounters, Memory, Sensors, StatCounters, Temperature};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::io;
@@ -155,6 +155,7 @@ pub struct InterfaceOut {
 #[derive(Serialize)]
 pub struct SystemOut {
     pub cpu_percent: Option<f64>,
+    pub cpu_modes_percent: Option<CpuModes>,
     pub cpus_percent: Vec<Option<f64>>,
     pub load: Option<[f64; 3]>,
     pub memory: Memory,
@@ -165,6 +166,10 @@ pub struct SystemOut {
     pub interrupts_per_s: Option<f64>,
     pub softirqs_per_s: Option<f64>,
     pub context_switches_per_s: Option<f64>,
+    pub procs_running: Option<u64>,
+    pub procs_total: Option<u64>,
+    pub root_fs_total_bytes: Option<u64>,
+    pub root_fs_available_bytes: Option<u64>,
 }
 
 #[derive(Serialize)]
@@ -450,10 +455,22 @@ impl Sampler {
             .enumerate()
             .map(|(i, t)| self.prev_cpu.get(i).and_then(|p| system::busy_percent(p, t)))
             .collect();
+        let loadavg = system::read_trim("/proc/loadavg");
+        let procs = loadavg.as_deref().and_then(system::processes);
+        let root_fs = system::filesystem("/");
         let out = SystemOut {
             cpu_percent: busy.first().copied().flatten(),
             cpus_percent: busy.get(1..).map(|s| s.to_vec()).unwrap_or_default(),
-            load: system::read_trim("/proc/loadavg").and_then(|s| system::load(&s)),
+            load: loadavg.as_deref().and_then(system::load),
+            procs_running: procs.map(|p| p.0),
+            procs_total: procs.map(|p| p.1),
+            root_fs_total_bytes: root_fs.map(|f| f.0),
+            root_fs_available_bytes: root_fs.map(|f| f.1),
+            cpu_modes_percent: self
+                .prev_cpu
+                .first()
+                .zip(cpu.first())
+                .and_then(|(p, n)| system::modes_percent(p, n)),
             memory: system::read_trim("/proc/meminfo")
                 .map(|s| system::memory(&s))
                 .unwrap_or_default(),

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Section system, schema 1",
-  "description": "CPU busy share in percent (total and per CPU), load average, memory in KiB, uptime in s, conntrack entries, temperatures in degrees Celsius, and event rates per second.",
+  "description": "CPU busy share in percent (total and per CPU), load average, memory in KiB, uptime in s, conntrack entries, temperatures in degrees Celsius, and event rates per second. Members added after schema 1 was first published are optional: cpu_modes_percent (user, nice, system, iowait, irq, softirq, steal of the total CPU), swap in KiB, processes (threads included) and the root file system in bytes.",
   "type": "object",
   "properties": {
     "cpu_percent": {
@@ -45,6 +45,20 @@
           "minimum": 0
         },
         "available_kib": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "swap_total_kib": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "swap_free_kib": {
           "type": [
             "integer",
             "null"
@@ -112,6 +126,83 @@
         "number",
         "null"
       ]
+    },
+    "cpu_modes_percent": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "user": {
+              "type": "number",
+              "minimum": 0
+            },
+            "nice": {
+              "type": "number",
+              "minimum": 0
+            },
+            "system": {
+              "type": "number",
+              "minimum": 0
+            },
+            "iowait": {
+              "type": "number",
+              "minimum": 0
+            },
+            "irq": {
+              "type": "number",
+              "minimum": 0
+            },
+            "softirq": {
+              "type": "number",
+              "minimum": 0
+            },
+            "steal": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "iowait",
+            "irq",
+            "nice",
+            "softirq",
+            "steal",
+            "system",
+            "user"
+          ]
+        }
+      ]
+    },
+    "procs_running": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "procs_total": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "root_fs_total_bytes": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "root_fs_available_bytes": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
     }
   },
   "required": [
