@@ -1,8 +1,11 @@
 # RouterDebian
 
-RouterDebian helps an operator move a router from MikroTik RouterOS to Debian in one migration. A language model agent
-does the work with the skill of this repository, and a person supervises it. After the cutover, the Debian files are
-the only source of truth.
+RouterDebian is a set of tools for a router that runs Debian. It has two uses:
+
+- The migration of a router from MikroTik RouterOS to Debian, in one step. A language model agent does the work with
+  the skill of this repository, and a person supervises it. After the cutover, the Debian files are the only source
+  of truth.
+- The live monitoring of the Debian router with a web dashboard.
 
 The repository has four parts:
 
@@ -13,7 +16,8 @@ The repository has four parts:
 - **A lab** ([lab/](lab/README.md)): VMs that compare RouterOS and Debian on the same packets, and that hold a target
   for trial migrations.
 - **A dashboard** ([dashboard/](dashboard/README.md)): a read-only web page with the live state of the Debian router.
-  It is separate from the skill.
+  It is separate from the skill. It keeps no history and sends no alarms. For these, install an SNMP agent on the
+  router and use a network management system.
 
 ## Status
 
