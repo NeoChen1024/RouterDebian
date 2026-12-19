@@ -5,6 +5,7 @@
 
 use clap::Parser;
 use routerdebian_dashboard::collector::line;
+use routerdebian_dashboard::frr;
 use routerdebian_dashboard::netlink::{self, GROUP_LINK};
 use routerdebian_dashboard::wireguard::{self, Device, WireGuard};
 use serde::Serialize;
@@ -32,7 +33,13 @@ struct Args {
     /// Time between two samples, in milliseconds.
     #[arg(long, default_value_t = 1000, value_parser = clap::value_parser!(u64).range(200..=60000))]
     interval_ms: u64,
-    /// Take two samples, print the lines of the second one to stdout, and stop.
+    /// Directory of the FRR vty sockets.
+    #[arg(long, default_value = "/run/frr")]
+    frr_dir: PathBuf,
+    /// Read FRR at every Nth sample. Neighbor states change seldom, and a BGP summary is larger than the other reads.
+    #[arg(long, default_value_t = 5, value_parser = clap::value_parser!(u32).range(1..=3600))]
+    frr_every: u32,
+    /// Take two samples, print the lines of the second one to stdout, and stop. FRR is in both samples.
     #[arg(long)]
     once: bool,
 }
@@ -53,10 +60,15 @@ struct Collector {
     stale: bool,
     prev_time: Option<Instant>,
     prev: HashMap<(String, String), (u64, u64)>,
+    frr_dir: PathBuf,
+    frr_every: u32,
+    /// Samples since the start of the connection.
+    samples: u32,
+    frr_time: Option<Instant>,
 }
 
 impl Collector {
-    fn new() -> io::Result<Self> {
+    fn new(frr_dir: PathBuf, frr_every: u32) -> io::Result<Self> {
         Ok(Collector {
             links: netlink::Socket::open(0)?,
             events: netlink::Socket::open(GROUP_LINK)?,
@@ -65,6 +77,10 @@ impl Collector {
             stale: true,
             prev_time: None,
             prev: HashMap::new(),
+            frr_dir,
+            frr_every,
+            samples: 0,
+            frr_time: None,
         })
     }
 
@@ -74,6 +90,8 @@ impl Collector {
         self.prev.clear();
         self.events.drain();
         self.stale = true;
+        self.samples = 0;
+        self.frr_time = None;
     }
 
     fn sample(&mut self) -> Vec<String> {
@@ -85,7 +103,15 @@ impl Collector {
             .unwrap_or(0);
         let section = self.wireguard(seconds);
         self.prev_time = Some(now);
-        vec![line("wireguard", time_ms, seconds.map(|s| s * 1000.0), &section)]
+        let mut lines = vec![line("wireguard", time_ms, seconds.map(|s| s * 1000.0), &section)];
+        // The first sample of a connection reads FRR too, so that the page has it at once.
+        if self.samples.is_multiple_of(self.frr_every) {
+            let interval_ms = self.frr_time.map(|t| now.duration_since(t).as_secs_f64() * 1000.0);
+            lines.push(line("frr", time_ms, interval_ms, &frr::read(&self.frr_dir)));
+            self.frr_time = Some(now);
+        }
+        self.samples = self.samples.wrapping_add(1);
+        lines
     }
 
     fn wireguard(&mut self, seconds: Option<f64>) -> WireGuardSection {
@@ -196,7 +222,7 @@ fn serve(mut stream: UnixStream, collector: &mut Collector, interval: Duration) 
 fn main() -> ExitCode {
     let args = Args::parse();
     let interval = Duration::from_millis(args.interval_ms);
-    let mut collector = match Collector::new() {
+    let mut collector = match Collector::new(args.frr_dir.clone(), args.frr_every) {
         Ok(c) => c,
         Err(e) => {
             eprintln!("cannot open a netlink socket: {e}");
@@ -204,6 +230,7 @@ fn main() -> ExitCode {
         }
     };
     if args.once {
+        collector.frr_every = 1;
         collector.sample();
         thread::sleep(interval);
         for l in collector.sample() {

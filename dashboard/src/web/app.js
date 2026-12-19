@@ -221,6 +221,66 @@ function renderWireGuard(v, collector) {
   $("wireguard").tBodies[0].replaceChildren(...rows);
 }
 
+function stateClass(state, good) {
+  if (!state) return "dim";
+  return good.some((g) => state === g || state.startsWith(g + "/")) ? "up" : "other";
+}
+
+// One table: a title, the column names, and rows of cells. A cell is text, or [text, class].
+function smallTable(title, columns, rows) {
+  const frag = document.createDocumentFragment();
+  frag.append(el("h3", title + " (" + rows.length + ")"));
+  const table = el("table");
+  const head = el("tr");
+  for (const c of columns) head.append(el("th", c));
+  const thead = el("thead");
+  thead.append(head);
+  const tbody = el("tbody");
+  for (const r of rows) {
+    const tr = el("tr");
+    for (const c of r) tr.append(Array.isArray(c) ? el("td", c[0], c[1]) : el("td", c));
+    tbody.append(tr);
+  }
+  table.append(thead, tbody);
+  frag.append(table);
+  return frag;
+}
+
+function renderFrr(v) {
+  const f = v.frr;
+  $("frr-box").hidden = !f;
+  if (!f) return;
+  $("frr-note").textContent = f.errors.join(" ");
+  const parts = [];
+  if (f.bgp.length) {
+    parts.push(smallTable("BGP", ["Peer", "Name", "AS", "Family", "State", "Up", "Prefixes in / out"], f.bgp.map((p) => [
+      p.peer, [p.description || p.hostname || "", "dim"], p.remote_as === null ? "–" : String(p.remote_as), [p.family, "dim"],
+      [p.state || "–", stateClass(p.state, ["Established"])],
+      p.state === "Established" && p.uptime_ms !== null ? age(p.uptime_ms / 1000) : "–",
+      (p.prefixes_received ?? "–") + " / " + (p.prefixes_sent ?? "–"),
+    ])));
+  }
+  if (f.ospf.length) {
+    parts.push(smallTable("OSPF", ["Router ID", "Interface", "State", "Up"], f.ospf.map((n) => [
+      n.router_id, n.interface || "", [n.state || "–", stateClass(n.state, ["Full", "2-Way"])],
+      n.uptime_ms === null ? "–" : age(n.uptime_ms / 1000),
+    ])));
+  }
+  if (f.ospf6.length) {
+    parts.push(smallTable("OSPFv3", ["Router ID", "Interface", "State", "In state"], f.ospf6.map((n) => [
+      n.router_id || "–", n.interface || "", [n.state || "–", stateClass(n.state, ["Full", "2-Way"])], n.duration || "–",
+    ])));
+  }
+  if (f.bfd.length) {
+    parts.push(smallTable("BFD", ["Peer", "Interface", "Status", "Up"], f.bfd.map((p) => [
+      p.peer || "–", p.interface || "", [p.status || "–", stateClass(p.status, ["up"])],
+      p.status === "up" && p.uptime_s !== null ? age(p.uptime_s) : "–",
+    ])));
+  }
+  if (!parts.length) parts.push(el("p", "No BGP, OSPF or BFD neighbor.", "dim"));
+  $("frr").replaceChildren(...parts);
+}
+
 function renderVrrp(s) {
   const rows = s.vrrp.map((r) => {
     const tr = el("tr");
@@ -263,6 +323,7 @@ function render(s) {
   if (v.routes) renderRoutes(v);
   if (v.vrrp) renderVrrp(v);
   renderWireGuard(v, s.collector);
+  renderFrr(v);
   if (v.system) renderSystem(v);
   if (v.disks) renderDisks(v);
   if (v.wan && v.interfaces) renderInterfaces(v);

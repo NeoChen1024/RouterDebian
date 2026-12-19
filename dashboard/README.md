@@ -6,8 +6,8 @@ the project: the skill does not install it.
 The dashboard has two programs:
 
 - `routerdebian-dashboard` serves the page. It needs no privilege.
-- `routerdebian-collector` reads the state that needs a privilege (WireGuard) and sends it to the dashboard over a
-  Unix socket. It is optional.
+- `routerdebian-collector` reads the state that needs a privilege (WireGuard, FRR) and sends it to the dashboard
+  over a Unix socket. It is optional.
 
 ## What the page shows
 
@@ -19,6 +19,7 @@ The dashboard has two programs:
 | Disks | Read and write bytes per second, reads and writes per second, and busy time of each whole block device (no partitions, loop or RAM devices) | `/proc/diskstats`, `/sys/block` |
 | VRRP | Each keepalived instance with `use_vmac`: VRID, family, MASTER or not, virtual addresses | rtnetlink link and address dumps |
 | WireGuard | Each peer of each device: endpoint, allowed IPs, age of the latest handshake, rates (collector only) | generic netlink `wireguard` |
+| Routing (FRR) | BGP peers (state, AS, uptime, prefixes in and out), OSPF and OSPFv3 neighbors, BFD sessions (collector only) | FRR vty sockets |
 | Interfaces | State, rates, packet rates, errors, drops, MAC and addresses of each interface | rtnetlink link and address dumps |
 
 The page hides interfaces that are down, but it always shows the WAN interfaces. A check box shows all interfaces.
@@ -52,6 +53,12 @@ The page faces the network, so the program that serves it has no privilege. The 
 from a separate program with a small attack surface:
 
 - The collector has CAP_NET_ADMIN and no other capability. It opens no network socket.
+- On a router with FRR, the collector is also in the group `frrvty`, so that it can connect to the vty sockets of
+  the FRR daemons. A vty accepts every command, also configuration commands. The collector sends only `enable` and
+  four fixed `show ... json` commands. `enable` is necessary: bfdd has `show bfd peers` only in the enable node
+  (production router, FRR 10.7.1).
+- The collector reads FRR at every fifth sample (`--frr-every`), because neighbor states change seldom. A daemon
+  without a socket is not running, and gives no error.
 - The collector only sends. It reads nothing from the connection, so the dashboard cannot give it a command.
 - systemd makes the socket (`routerdebian-collector.socket`). Members of the group `routerdebian-socket` can connect.
 - The collector serves one connection at a time. It samples only while a connection is open. The dashboard keeps
@@ -90,7 +97,7 @@ causes.
 
 - `v` is the version of the envelope. A new section or a new field in a section does not change it.
 - `sections` has one entry for each section: `wan`, `routes`, `vrrp`, `interfaces`, `system` and `disks`, and
-  `wireguard` from the collector.
+  `wireguard` and `frr` from the collector.
 - `collector` is the state of the connection to the collector (`connected`, `error`), or null if no collector is
   configured.
 - `source` tells which program made the section. `interval_ms` is the time since the previous sample of the
@@ -137,8 +144,15 @@ with exit code 2.
 
 `/snapshot.json` gives one sample as JSON.
 
-`routerdebian-collector` has these options: `--listen PATH` (a socket path, if systemd does not pass a socket),
-`--interval-ms N` (default 1000) and `--once` (write the lines of one sample to stdout and stop).
+`routerdebian-collector` has these options:
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--listen PATH` | none | Socket path, if systemd does not pass a socket. |
+| `--interval-ms N` | 1000 | Time between two samples, from 200 to 60000 ms. |
+| `--frr-dir PATH` | `/run/frr` | Directory of the FRR vty sockets. |
+| `--frr-every N` | 5 | Read FRR at every Nth sample. |
+| `--once` | | Write the lines of one sample, with FRR, to stdout and stop. |
 
 ### WAN interfaces
 
@@ -160,7 +174,10 @@ names it too. This occurs after a PPPoE session starts again, because the new in
 4. Copy the units to `/etc/systemd/system/`: [routerdebian-dashboard.service](routerdebian-dashboard.service), and
    for the collector [routerdebian-collector.socket](routerdebian-collector.socket) and
    [routerdebian-collector.service](routerdebian-collector.service).
-5. Run `systemctl enable --now routerdebian-collector.socket` (collector only), then
+5. On a router with FRR, copy [routerdebian-collector-frr.conf](routerdebian-collector-frr.conf) to
+   `/etc/systemd/system/routerdebian-collector.service.d/frr.conf`. The main unit does not name the group
+   `frrvty`: without FRR the group does not exist, and the unit would not start.
+6. Run `systemctl enable --now routerdebian-collector.socket` (collector only), then
    `systemctl enable --now routerdebian-dashboard`.
 
 Both units run their program as a dynamic user, and allow the execution of their binary only. The group of the
@@ -183,3 +200,4 @@ on `/events` after 15 s without a sample, so a proxy does not close an idle stre
   router.
 - [lab/wireguard-check.py](../lab/wireguard-check.py) compares the WireGuard section with the output of
   `wg show all` on a lab router. It does not ask wg for private keys.
+- [lab/frr-check.py](../lab/frr-check.py) compares the FRR section with the JSON output of vtysh.

@@ -2,6 +2,7 @@
 
 pub mod collector;
 pub mod config;
+pub mod frr;
 pub mod http;
 pub mod hub;
 pub mod netlink;

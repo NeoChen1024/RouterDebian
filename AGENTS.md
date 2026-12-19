@@ -75,7 +75,7 @@ their versions, then use the higher source. Create that file with its first case
 | A Python file or a test | The unit tests, and `black --check` and `isort --check` on `python-src`, `tests` and `lab` |
 | The case generator (`cases.py`) | Also the check on `rd-chr` ([lab/README.md](lab/README.md#check-of-the-case-generator)) |
 | A lab script that sends cases, reads counters or compares results, or a lab firewall file | Also the run on `rd-chr` and on `rd-deb`, the comparison, and a negative control (see "Tests") |
-| A Rust file of `dashboard/` | `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` in `dashboard/`. For a change to the samples, also `lab/dashboard-check.py` on a lab router, and `lab/wireguard-check.py` for the WireGuard section |
+| A Rust file of `dashboard/` | `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` in `dashboard/`. For a change to the samples, also `lab/dashboard-check.py` on a lab router, `lab/wireguard-check.py` for the WireGuard section, and `lab/frr-check.py` for the FRR section |
 | A lab build script | `sh -n`. A full build needs the removal of the lab VMs ([lab/README.md](lab/README.md#start-again)) |
 | A rule card | The evidence that its level needs |
 
