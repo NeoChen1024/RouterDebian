@@ -50,8 +50,10 @@ const RTA_NH_ID: u16 = 30;
 /// Multicast group that announces a new, changed or removed link.
 pub const GROUP_LINK: u32 = 0x1;
 
-/// Multicast groups that announce a change of an address or a route.
-pub const GROUPS_ADDR_ROUTE: u32 = 0x10 | 0x40 | 0x100 | 0x400;
+/// Multicast groups that announce a change of an IPv4 or IPv6 address.
+pub const GROUPS_ADDR: u32 = 0x10 | 0x100;
+/// Multicast groups that announce a change of an IPv4 or IPv6 route.
+pub const GROUPS_ROUTE: u32 = 0x40 | 0x400;
 
 const IFF_UP: u32 = 0x1;
 const IFF_LOWER_UP: u32 = 0x10000;

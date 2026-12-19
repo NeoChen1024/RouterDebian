@@ -10,3 +10,9 @@ frr-every = 5
 
 # Counter rules to leave out: "FAMILY TABLE" or "FAMILY TABLE CHAIN". "*" matches any value.
 nft-exclude = []
+
+# Sections that the collector does not read: "wireguard", "frr", "nft".
+disable = []
+
+# WireGuard devices that the collector does not read ("*" and "?").
+exclude-wireguard = []

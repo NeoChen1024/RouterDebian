@@ -16,3 +16,11 @@ max-connections = 32
 
 # Unix socket of routerdebian-collector. Without it, the page has no WireGuard section.
 # collector = "/run/routerdebian-collector.sock"
+
+# Sections that the dashboard does not read: "wan", "routes", "vrrp", "interfaces", "system", "disks".
+# disable = []
+
+# Names that a section leaves out ("*" and "?"). The WAN total still counts an excluded interface.
+# exclude-interfaces = ["veth*"]
+# exclude-disks = ["zd*"]
+# exclude-sensors = []

@@ -19,32 +19,56 @@ pub struct Local {
     pub sections: Vec<(&'static str, Section)>,
 }
 
+/// The sections of the dashboard. The names are part of the contract.
+pub const SECTIONS: [&str; 6] = ["wan", "routes", "vrrp", "interfaces", "system", "disks"];
+
+/// Which sections the sampler makes, and which items it leaves out. A disabled section is not read at all.
+#[derive(Default, Clone, Debug, PartialEq)]
+pub struct Selection {
+    pub disable: Vec<String>,
+    /// Interfaces that the interfaces section leaves out. The WAN total still counts them.
+    pub exclude_interfaces: Vec<String>,
+    pub exclude_disks: Vec<String>,
+    pub exclude_sensors: Vec<String>,
+}
+
+impl Selection {
+    pub fn on(&self, section: &str) -> bool {
+        !self.disable.iter().any(|d| d == section)
+    }
+}
+
 struct Parts {
     time_ms: u64,
     /// Time since the previous sample, or null for the first sample after a start or after an idle period.
     interval_ms: Option<f64>,
-    wan: Wan,
-    disks: Vec<DiskOut>,
-    routes: Vec<RouteOut>,
-    vrrp: Vec<VrrpOut>,
-    interfaces: Vec<InterfaceOut>,
-    system: SystemOut,
+    wan: Option<Wan>,
+    disks: Option<Vec<DiskOut>>,
+    routes: Option<Vec<RouteOut>>,
+    vrrp: Option<Vec<VrrpOut>>,
+    interfaces: Option<Vec<InterfaceOut>>,
+    system: Option<SystemOut>,
 }
 
 impl Parts {
     fn into_local(self, host: Option<String>) -> Local {
         let (t, i) = (self.time_ms, self.interval_ms);
+        let mut sections = Vec::new();
+        let mut add = |name, s: Option<Section>| {
+            if let Some(s) = s {
+                sections.push((name, s));
+            }
+        };
+        add("wan", self.wan.map(|d| Section::new("dashboard", t, i, &d)));
+        add("disks", self.disks.map(|d| Section::new("dashboard", t, i, &d)));
+        add("routes", self.routes.map(|d| Section::new("dashboard", t, i, &d)));
+        add("vrrp", self.vrrp.map(|d| Section::new("dashboard", t, i, &d)));
+        add("interfaces", self.interfaces.map(|d| Section::new("dashboard", t, i, &d)));
+        add("system", self.system.map(|d| Section::new("dashboard", t, i, &d)));
         Local {
             host,
             time_ms: t,
-            sections: vec![
-                ("wan", Section::new("dashboard", t, i, &self.wan)),
-                ("disks", Section::new("dashboard", t, i, &self.disks)),
-                ("routes", Section::new("dashboard", t, i, &self.routes)),
-                ("vrrp", Section::new("dashboard", t, i, &self.vrrp)),
-                ("interfaces", Section::new("dashboard", t, i, &self.interfaces)),
-                ("system", Section::new("dashboard", t, i, &self.system)),
-            ],
+            sections,
         }
     }
 }
@@ -200,6 +224,7 @@ pub fn wan(config: &[String], links: &[(&Link, Option<&Rate>)]) -> Wan {
 
 pub struct Sampler {
     wan: Vec<String>,
+    selection: Selection,
     /// Read at start and after an idle period, not at each sample: the host name almost never changes.
     host: Option<String>,
     dump: netlink::Socket,
@@ -222,20 +247,29 @@ pub struct Sampler {
 }
 
 impl Sampler {
-    pub fn new(wan: Vec<String>) -> io::Result<Self> {
+    pub fn new(wan: Vec<String>, selection: Selection) -> io::Result<Self> {
+        // Notifications only for the data that an enabled section uses.
+        let mut groups = 0;
+        if selection.on("interfaces") || selection.on("vrrp") {
+            groups |= netlink::GROUPS_ADDR;
+        }
+        if selection.on("routes") {
+            groups |= netlink::GROUPS_ROUTE;
+        }
         Ok(Sampler {
             wan,
             host: hostname(),
             dump: netlink::Socket::open(0)?,
-            events: netlink::Socket::open(netlink::GROUPS_ADDR_ROUTE)?,
-            sensors: Sensors::find(),
+            events: netlink::Socket::open(groups)?,
+            sensors: sensors(&selection),
             samples: 0,
             prev_time: None,
             prev_links: HashMap::new(),
             prev_cpu: Vec::new(),
             prev_stat: None,
             prev_disks: HashMap::new(),
-            disks: system::block_devices(),
+            disks: block_devices(&selection),
+            selection,
             addrs: Vec::new(),
             routes: Vec::new(),
             stale: true,
@@ -250,7 +284,7 @@ impl Sampler {
         self.prev_cpu.clear();
         self.prev_stat = None;
         self.prev_disks.clear();
-        self.disks = system::block_devices();
+        self.disks = block_devices(&self.selection);
         self.events.drain();
         self.stale = true;
         self.host = hostname();
@@ -263,10 +297,21 @@ impl Sampler {
         if self.events.drain() {
             self.stale = true;
         }
-        let links = self.dump.links()?;
+        let selection = self.selection.clone();
+        let on = |s: &str| selection.on(s);
+        // The routes section needs the link names for its next hops.
+        let links = if on("wan") || on("interfaces") || on("vrrp") || on("routes") {
+            self.dump.links()?
+        } else {
+            Vec::new()
+        };
         if self.stale {
-            self.addrs = self.dump.addrs()?;
-            self.routes = self.dump.default_routes()?;
+            if on("interfaces") || on("vrrp") {
+                self.addrs = self.dump.addrs()?;
+            }
+            if on("routes") {
+                self.routes = self.dump.default_routes()?;
+            }
             self.stale = false;
         }
 
@@ -278,13 +323,15 @@ impl Sampler {
             })
             .collect();
         let pairs: Vec<(&Link, Option<&Rate>)> = links.iter().zip(rates.iter().map(Option::as_ref)).collect();
-        let wan = wan(&self.wan, &pairs);
+        let wan = on("wan").then(|| wan(&self.wan, &pairs));
 
         let names: HashMap<u32, &str> = links.iter().map(|l| (l.index, l.name.as_str())).collect();
         let name_of = |i: u32| names.get(&i).map(|s| s.to_string());
-        let vrrp = vrrp(&links, &self.addrs, name_of);
+        let vrrp = on("vrrp").then(|| vrrp(&links, &self.addrs, name_of));
+        let exclude = &selection.exclude_interfaces;
         let interfaces = pairs
             .iter()
+            .filter(|(l, _)| on("interfaces") && !crate::glob::any(exclude, &l.name))
             .map(|(l, r)| {
                 let c = l.counters.as_ref();
                 InterfaceOut {
@@ -331,10 +378,12 @@ impl Sampler {
                         .collect(),
                 }
             })
-            .collect();
+            .collect::<Vec<_>>();
+        let interfaces = on("interfaces").then_some(interfaces);
         let routes = self
             .routes
             .iter()
+            .filter(|_| on("routes"))
             .map(|r| RouteOut {
                 family: r.family,
                 table: r.table,
@@ -351,8 +400,35 @@ impl Sampler {
                     })
                     .collect(),
             })
-            .collect();
+            .collect::<Vec<_>>();
+        let routes = on("routes").then_some(routes);
+        let system = if on("system") { Some(self.system(seconds)) } else { None };
+        let disks = if on("disks") { Some(self.disks(seconds)) } else { None };
+        self.samples = self.samples.wrapping_add(1);
+        if self.samples.is_multiple_of(SENSOR_RESCAN) {
+            self.sensors = sensors(&self.selection);
+            self.disks = block_devices(&self.selection);
+        }
+        self.prev_time = Some(now);
+        self.prev_links = links.iter().filter_map(|l| Some((l.index, l.counters.clone()?))).collect();
 
+        Ok(Parts {
+            time_ms: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0),
+            interval_ms: seconds.map(|s| s * 1000.0),
+            disks,
+            wan,
+            routes,
+            interfaces,
+            vrrp,
+            system,
+        }
+        .into_local(self.host.clone()))
+    }
+
+    fn system(&mut self, seconds: Option<f64>) -> SystemOut {
         let stat = system::read_trim("/proc/stat").unwrap_or_default();
         let cpu = system::cpu_times(&stat);
         let counters = system::stat_counters(&stat);
@@ -363,6 +439,32 @@ impl Sampler {
         let context_switches_per_s = rate(prev.context_switches, counters.context_switches);
         self.prev_stat = Some(counters);
 
+        let busy: Vec<Option<f64>> = cpu
+            .iter()
+            .enumerate()
+            .map(|(i, t)| self.prev_cpu.get(i).and_then(|p| system::busy_percent(p, t)))
+            .collect();
+        let out = SystemOut {
+            cpu_percent: busy.first().copied().flatten(),
+            cpus_percent: busy.get(1..).map(|s| s.to_vec()).unwrap_or_default(),
+            load: system::read_trim("/proc/loadavg").and_then(|s| system::load(&s)),
+            memory: system::read_trim("/proc/meminfo")
+                .map(|s| system::memory(&s))
+                .unwrap_or_default(),
+            uptime_s: system::read_trim("/proc/uptime")
+                .and_then(|s| s.split_ascii_whitespace().next().and_then(|x| x.parse().ok())),
+            conntrack_count: system::read_u64("/proc/sys/net/netfilter/nf_conntrack_count"),
+            conntrack_max: system::read_u64("/proc/sys/net/netfilter/nf_conntrack_max"),
+            temperatures: self.sensors.read(),
+            interrupts_per_s,
+            softirqs_per_s,
+            context_switches_per_s,
+        };
+        self.prev_cpu = cpu;
+        out
+    }
+
+    fn disks(&mut self, seconds: Option<f64>) -> Vec<DiskOut> {
         let disk_counters = system::read_trim("/proc/diskstats")
             .map(|t| system::diskstats(&t, &self.disks))
             .unwrap_or_default();
@@ -383,51 +485,25 @@ impl Sampler {
             })
             .collect();
         self.prev_disks = disk_counters.into_iter().collect();
-        let busy: Vec<Option<f64>> = cpu
-            .iter()
-            .enumerate()
-            .map(|(i, t)| self.prev_cpu.get(i).and_then(|p| system::busy_percent(p, t)))
-            .collect();
-        self.samples = self.samples.wrapping_add(1);
-        if self.samples.is_multiple_of(SENSOR_RESCAN) {
-            self.sensors = Sensors::find();
-            self.disks = system::block_devices();
-        }
-        let system = SystemOut {
-            cpu_percent: busy.first().copied().flatten(),
-            cpus_percent: busy.get(1..).map(|s| s.to_vec()).unwrap_or_default(),
-            load: system::read_trim("/proc/loadavg").and_then(|s| system::load(&s)),
-            memory: system::read_trim("/proc/meminfo")
-                .map(|s| system::memory(&s))
-                .unwrap_or_default(),
-            uptime_s: system::read_trim("/proc/uptime")
-                .and_then(|s| s.split_ascii_whitespace().next().and_then(|x| x.parse().ok())),
-            conntrack_count: system::read_u64("/proc/sys/net/netfilter/nf_conntrack_count"),
-            conntrack_max: system::read_u64("/proc/sys/net/netfilter/nf_conntrack_max"),
-            temperatures: self.sensors.read(),
-            interrupts_per_s,
-            softirqs_per_s,
-            context_switches_per_s,
-        };
+        disks
+    }
+}
 
-        self.prev_time = Some(now);
-        self.prev_links = links.iter().filter_map(|l| Some((l.index, l.counters.clone()?))).collect();
-        self.prev_cpu = cpu;
+/// The temperature files, or none if the system section is disabled.
+fn sensors(selection: &Selection) -> Sensors {
+    if selection.on("system") {
+        Sensors::find(&selection.exclude_sensors)
+    } else {
+        Sensors::none()
+    }
+}
 
-        Ok(Parts {
-            time_ms: SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map(|d| d.as_millis() as u64)
-                .unwrap_or(0),
-            interval_ms: seconds.map(|s| s * 1000.0),
-            disks,
-            wan,
-            routes,
-            interfaces,
-            vrrp,
-            system,
-        }
-        .into_local(self.host.clone()))
+/// The block devices, or none if the disks section is disabled.
+fn block_devices(selection: &Selection) -> Vec<String> {
+    if selection.on("disks") {
+        system::block_devices(&selection.exclude_disks)
+    } else {
+        Vec::new()
     }
 }
 

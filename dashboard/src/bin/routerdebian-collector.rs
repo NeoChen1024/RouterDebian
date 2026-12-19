@@ -8,7 +8,7 @@ use routerdebian_dashboard::collector::line;
 use routerdebian_dashboard::netlink::{self, GROUP_LINK};
 use routerdebian_dashboard::nft::{self, Rule};
 use routerdebian_dashboard::wireguard::{self, Device, WireGuard};
-use routerdebian_dashboard::{frr, system};
+use routerdebian_dashboard::{frr, glob, system};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::{self, Write};
@@ -50,6 +50,13 @@ struct Args {
     /// the option again for more patterns.
     #[arg(long)]
     nft_exclude: Vec<String>,
+    /// Section that the collector does not read: wireguard, frr or nft. Give the option again, or separate names with
+    /// commas.
+    #[arg(long, value_delimiter = ',')]
+    disable: Vec<String>,
+    /// WireGuard device name pattern ("*" and "?") that the collector does not read.
+    #[arg(long, value_delimiter = ',')]
+    exclude_wireguard: Vec<String>,
     /// Take two samples, print the lines of the second one to stdout, and stop. FRR is in both samples.
     #[arg(long)]
     once: bool,
@@ -62,6 +69,8 @@ struct File {
     frr_dir: Option<PathBuf>,
     frr_every: Option<u32>,
     nft_exclude: Option<Vec<String>>,
+    disable: Option<Vec<String>>,
+    exclude_wireguard: Option<Vec<String>>,
 }
 
 struct Settings {
@@ -69,7 +78,12 @@ struct Settings {
     frr_dir: PathBuf,
     frr_every: u32,
     nft_exclude: Vec<String>,
+    disable: Vec<String>,
+    exclude_wireguard: Vec<String>,
 }
+
+/// The sections of the collector. The names are part of the contract.
+const SECTIONS: [&str; 3] = ["wireguard", "frr", "nft"];
 
 fn settings(args: &Args) -> Result<Settings, String> {
     let (path, required) = match &args.config {
@@ -89,11 +103,22 @@ fn settings(args: &Args) -> Result<Settings, String> {
     if !(1..=3600).contains(&frr_every) {
         return Err(format!("frr-every {frr_every} is not in 1..=3600"));
     }
-    let nft_exclude = if args.nft_exclude.is_empty() {
-        file.nft_exclude.unwrap_or_default()
-    } else {
-        args.nft_exclude.clone()
+    // A list on the command line replaces the list of the file.
+    let list = |cli: &Vec<String>, file: Option<Vec<String>>| {
+        if cli.is_empty() {
+            file.unwrap_or_default()
+        } else {
+            cli.clone()
+        }
     };
+    let nft_exclude = list(&args.nft_exclude, file.nft_exclude);
+    let disable = list(&args.disable, file.disable);
+    if let Some(bad) = disable.iter().find(|d| !SECTIONS.contains(&d.as_str())) {
+        return Err(format!(
+            "disable: {bad:?} is not a section of the collector ({})",
+            SECTIONS.join(", ")
+        ));
+    }
     if let Some(bad) = nft_exclude.iter().find(|p| !(2..=3).contains(&p.split_whitespace().count())) {
         return Err(format!(
             "nft-exclude {bad:?} is not \"FAMILY TABLE\" or \"FAMILY TABLE CHAIN\""
@@ -108,6 +133,8 @@ fn settings(args: &Args) -> Result<Settings, String> {
             .unwrap_or_else(|| PathBuf::from("/run/frr")),
         frr_every,
         nft_exclude,
+        disable,
+        exclude_wireguard: list(&args.exclude_wireguard, file.exclude_wireguard),
     })
 }
 
@@ -153,6 +180,8 @@ struct Collector {
     frr_time: Option<Instant>,
     nft: Option<netlink::Socket>,
     nft_exclude: Vec<String>,
+    disable: Vec<String>,
+    exclude_wireguard: Vec<String>,
     /// Counter values of the previous sample, by family, table, chain, name and position among rules of that name.
     nft_prev: HashMap<RuleKey, (u64, u64)>,
 }
@@ -173,6 +202,8 @@ impl Collector {
             frr_time: None,
             nft: None,
             nft_exclude: s.nft_exclude.clone(),
+            disable: s.disable.clone(),
+            exclude_wireguard: s.exclude_wireguard.clone(),
             nft_prev: HashMap::new(),
         })
     }
@@ -195,19 +226,29 @@ impl Collector {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_millis() as u64)
             .unwrap_or(0);
-        let section = self.wireguard(seconds);
-        self.prev_time = Some(now);
         let interval_ms = seconds.map(|s| s * 1000.0);
-        let mut lines = vec![line("wireguard", time_ms, interval_ms, &section)];
-        lines.push(line("nft", time_ms, interval_ms, &self.nft(seconds)));
+        let mut lines = Vec::new();
+        if self.on("wireguard") {
+            let section = self.wireguard(seconds);
+            lines.push(line("wireguard", time_ms, interval_ms, &section));
+        }
+        if self.on("nft") {
+            let section = self.nft(seconds);
+            lines.push(line("nft", time_ms, interval_ms, &section));
+        }
+        self.prev_time = Some(now);
         // The first sample of a connection reads FRR too, so that the page has it at once.
-        if self.samples.is_multiple_of(self.frr_every) {
+        if self.on("frr") && self.samples.is_multiple_of(self.frr_every) {
             let interval_ms = self.frr_time.map(|t| now.duration_since(t).as_secs_f64() * 1000.0);
             lines.push(line("frr", time_ms, interval_ms, &frr::read(&self.frr_dir)));
             self.frr_time = Some(now);
         }
         self.samples = self.samples.wrapping_add(1);
         lines
+    }
+
+    fn on(&self, section: &str) -> bool {
+        !self.disable.iter().any(|d| d == section)
     }
 
     fn nft(&mut self, seconds: Option<f64>) -> NftSection {
@@ -273,7 +314,7 @@ impl Collector {
                 Ok(l) => {
                     self.wg_names = l
                         .into_iter()
-                        .filter(|l| l.kind.as_deref() == Some("wireguard"))
+                        .filter(|l| l.kind.as_deref() == Some("wireguard") && !glob::any(&self.exclude_wireguard, &l.name))
                         .map(|l| l.name)
                         .collect();
                     self.stale = false;

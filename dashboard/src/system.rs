@@ -99,12 +99,13 @@ pub fn diskstats(text: &str, names: &[String]) -> Vec<(String, DiskCounters)> {
     out
 }
 
-/// Whole block devices: the entries of /sys/block, without loop and RAM devices. Partitions are not in /sys/block.
-pub fn block_devices() -> Vec<String> {
+/// Whole block devices: the entries of /sys/block, without loop and RAM devices and without the names that match a
+/// pattern of `exclude`. Partitions are not in /sys/block.
+pub fn block_devices(exclude: &[String]) -> Vec<String> {
     read_dir_sorted("/sys/block")
         .iter()
         .map(|p| file_name(p))
-        .filter(|n| !n.starts_with("loop") && !n.starts_with("ram"))
+        .filter(|n| !n.starts_with("loop") && !n.starts_with("ram") && !crate::glob::any(exclude, n))
         .collect()
 }
 
@@ -161,7 +162,13 @@ pub struct Sensors {
 }
 
 impl Sensors {
-    pub fn find() -> Self {
+    /// No sensor: for a disabled system section, so that nothing is read.
+    pub fn none() -> Self {
+        Sensors { files: Vec::new() }
+    }
+
+    /// The sensors whose names match no pattern of `exclude`.
+    pub fn find(exclude: &[String]) -> Self {
         let mut files = Vec::new();
         for dir in read_dir_sorted("/sys/class/hwmon") {
             let chip = read_trim(dir.join("name")).unwrap_or_else(|| file_name(&dir));
@@ -179,6 +186,7 @@ impl Sensors {
                 files.push((t, dir.join("temp")));
             }
         }
+        files.retain(|(name, _)| !crate::glob::any(exclude, name));
         Sensors { files }
     }
 

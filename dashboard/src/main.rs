@@ -24,7 +24,7 @@ fn main() -> ExitCode {
         }
     };
     let interval = Duration::from_millis(settings.interval_ms);
-    let mut sampler = match Sampler::new(settings.wan.clone()) {
+    let mut sampler = match Sampler::new(settings.wan.clone(), settings.selection.clone()) {
         Ok(s) => s,
         Err(e) => {
             eprintln!("cannot open a netlink socket: {e}");

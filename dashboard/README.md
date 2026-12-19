@@ -158,6 +158,10 @@ with exit code 2.
 | `max-connections` | `--max-connections N` | 32 | Maximum number of open connections for each address. |
 | `collector` | `--collector PATH` | none | Unix socket of the collector. Without it, the page has no collector sections. |
 | `web-dir` | `--web-dir PATH` | none | Directory of the page files. Without it, the program gives its built-in page. |
+| `disable` | `--disable NAME` | `[]` | Sections that the program does not read: `wan`, `routes`, `vrrp`, `interfaces`, `system`, `disks`. |
+| `exclude-interfaces` | `--exclude-interfaces PATTERN` | `[]` | Interfaces that the interfaces section leaves out. The WAN total still counts them. |
+| `exclude-disks` | `--exclude-disks PATTERN` | `[]` | Block devices that the disks section does not read. |
+| `exclude-sensors` | `--exclude-sensors PATTERN` | `[]` | Temperature sensors that the system section does not read. |
 | | `--once` | | Take two samples, write the second one as JSON to stdout, and stop. |
 
 `/snapshot.json` gives one sample as JSON.
@@ -173,7 +177,19 @@ example), then its options. The same rules apply as for the dashboard.
 | `frr-dir` | `--frr-dir PATH` | `/run/frr` | Directory of the FRR vty sockets. |
 | `frr-every` | `--frr-every N` | 5 | Read FRR at every Nth sample. |
 | `nft-exclude` | `--nft-exclude PATTERN` | `[]` | Leave out the counter rules that match `FAMILY TABLE` or `FAMILY TABLE CHAIN`. `*` matches any value. |
+| `disable` | `--disable NAME` | `[]` | Sections that the collector does not read: `wireguard`, `frr`, `nft`. |
+| `exclude-wireguard` | `--exclude-wireguard PATTERN` | `[]` | WireGuard devices that the collector does not read. |
 | | `--once` | | Write the lines of one sample, with FRR, to stdout and stop. |
+
+### Sections and exclusions
+
+- A disabled section is not read: the program opens none of its files and sends none of its netlink requests. The
+  snapshot then has no entry for it, and the page hides its box.
+- An exclude pattern is a name with `*` (any text) and `?` (one character). There are no other special characters.
+- The collector reads its own sections, so `wireguard`, `frr`, `nft` and their exclusions are settings of the
+  collector, in `/etc/routerdebian/collector.toml`.
+- On the command line, a list option replaces the list of the file. Separate names with commas, or give the option
+  again.
 
 ### WAN interfaces
 

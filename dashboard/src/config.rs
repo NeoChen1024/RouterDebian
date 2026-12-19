@@ -1,5 +1,6 @@
 //! Settings from the configuration file and the command line. A command-line option replaces the value of the file.
 
+use crate::sample::{SECTIONS, Selection};
 use clap::Parser;
 use serde::Deserialize;
 use std::net::SocketAddr;
@@ -38,6 +39,19 @@ pub struct Args {
     /// Directory of the page files. Without it, the program gives its built-in page. Replaces "web-dir" of the file.
     #[arg(long)]
     pub web_dir: Option<PathBuf>,
+    /// Section that the program does not read: wan, routes, vrrp, interfaces, system or disks. Give the option again,
+    /// or separate names with commas.
+    #[arg(long, value_delimiter = ',')]
+    pub disable: Vec<String>,
+    /// Interface name pattern ("*" and "?") that the interfaces section leaves out. The WAN total still counts it.
+    #[arg(long, value_delimiter = ',')]
+    pub exclude_interfaces: Vec<String>,
+    /// Block device name pattern that the disks section does not read.
+    #[arg(long, value_delimiter = ',')]
+    pub exclude_disks: Vec<String>,
+    /// Temperature sensor name pattern that the system section does not read.
+    #[arg(long, value_delimiter = ',')]
+    pub exclude_sensors: Vec<String>,
     /// Take two samples, print the second one as JSON to stdout, and stop.
     #[arg(long)]
     pub once: bool,
@@ -53,6 +67,10 @@ pub struct File {
     pub max_connections: Option<usize>,
     pub collector: Option<PathBuf>,
     pub web_dir: Option<PathBuf>,
+    pub disable: Option<Vec<String>>,
+    pub exclude_interfaces: Option<Vec<String>>,
+    pub exclude_disks: Option<Vec<String>>,
+    pub exclude_sensors: Option<Vec<String>>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -63,6 +81,7 @@ pub struct Settings {
     pub max_connections: usize,
     pub collector: Option<PathBuf>,
     pub web_dir: Option<PathBuf>,
+    pub selection: Selection,
 }
 
 /// Read the file of `--config`, or the default file if it exists. A file that `--config` names must exist.
@@ -107,6 +126,26 @@ pub fn merge(args: &Args, file: File) -> Result<Settings, String> {
     }
     let collector = args.collector.clone().or(file.collector);
     let web_dir = args.web_dir.clone().or(file.web_dir);
+    // A list on the command line replaces the list of the file.
+    let list = |cli: &Vec<String>, file: Option<Vec<String>>| {
+        if cli.is_empty() {
+            file.unwrap_or_default()
+        } else {
+            cli.clone()
+        }
+    };
+    let selection = Selection {
+        disable: list(&args.disable, file.disable),
+        exclude_interfaces: list(&args.exclude_interfaces, file.exclude_interfaces),
+        exclude_disks: list(&args.exclude_disks, file.exclude_disks),
+        exclude_sensors: list(&args.exclude_sensors, file.exclude_sensors),
+    };
+    if let Some(bad) = selection.disable.iter().find(|d| !SECTIONS.contains(&d.as_str())) {
+        return Err(format!(
+            "disable: {bad:?} is not a section of the dashboard ({})",
+            SECTIONS.join(", ")
+        ));
+    }
     Ok(Settings {
         listen,
         wan,
@@ -114,6 +153,7 @@ pub fn merge(args: &Args, file: File) -> Result<Settings, String> {
         max_connections,
         collector,
         web_dir,
+        selection,
     })
 }
 
@@ -157,6 +197,18 @@ mod tests {
         assert!(toml::from_str::<File>("wan-interfaces = [\"ppp0\"]\n").is_err());
         assert!(merge(&Args::default(), file("interval-ms = 100\n")).is_err());
         assert!(merge(&Args::default(), file("listen = []\n")).is_err());
+    }
+
+    #[test]
+    fn disable_and_exclude_lists() {
+        let f = file("disable = [\"disks\"]\nexclude-interfaces = [\"veth*\"]\n");
+        let s = merge(&Args::default(), f).unwrap();
+        assert_eq!(s.selection.disable, vec!["disks"]);
+        assert_eq!(s.selection.exclude_interfaces, vec!["veth*"]);
+        let args = Args::try_parse_from(["x", "--disable", "vrrp,routes"]).unwrap();
+        let s = merge(&args, file("disable = [\"disks\"]\n")).unwrap();
+        assert_eq!(s.selection.disable, vec!["vrrp", "routes"]);
+        assert!(merge(&Args::default(), file("disable = [\"wireguard\"]\n")).is_err());
     }
 
     #[test]

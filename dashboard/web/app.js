@@ -169,7 +169,7 @@ function stateCell(i) {
 
 function renderInterfaces(s) {
   const showDown = $("show-down").checked;
-  const wan = new Set(s.wan.interfaces);
+  const wan = new Set(s.wan ? s.wan.interfaces : []);
   const tb = $("interfaces").tBodies[0];
   const rows = [];
   for (const i of s.interfaces) {
@@ -343,6 +343,8 @@ function render(s) {
   const v = { interval_ms: s.sections.wan ? s.sections.wan.interval_ms : null };
   for (const [name, sec] of Object.entries(s.sections)) v[name] = sec.data;
   last = v;
+  // A section that the server does not send (disabled, or no collector) hides its box.
+  for (const name of ["wan", "routes", "vrrp", "system", "disks", "interfaces"]) $(name + "-box").hidden = !v[name];
   if (v.wan) renderWan(v);
   if (v.routes) renderRoutes(v);
   if (v.vrrp) renderVrrp(v);
@@ -351,7 +353,7 @@ function render(s) {
   renderNft(v);
   if (v.system) renderSystem(v);
   if (v.disks) renderDisks(v);
-  if (v.wan && v.interfaces) renderInterfaces(v);
+  if (v.interfaces) renderInterfaces(v);
 }
 
 function connect() {
