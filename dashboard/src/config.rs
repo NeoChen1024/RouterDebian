@@ -35,6 +35,9 @@ pub struct Args {
     /// collector sections.
     #[arg(long)]
     pub collector: Option<PathBuf>,
+    /// Directory of the page files. Without it, the program gives its built-in page. Replaces "web-dir" of the file.
+    #[arg(long)]
+    pub web_dir: Option<PathBuf>,
     /// Take two samples, print the second one as JSON to stdout, and stop.
     #[arg(long)]
     pub once: bool,
@@ -49,6 +52,7 @@ pub struct File {
     pub interval_ms: Option<u64>,
     pub max_connections: Option<usize>,
     pub collector: Option<PathBuf>,
+    pub web_dir: Option<PathBuf>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -58,6 +62,7 @@ pub struct Settings {
     pub interval_ms: u64,
     pub max_connections: usize,
     pub collector: Option<PathBuf>,
+    pub web_dir: Option<PathBuf>,
 }
 
 /// Read the file of `--config`, or the default file if it exists. A file that `--config` names must exist.
@@ -101,12 +106,14 @@ pub fn merge(args: &Args, file: File) -> Result<Settings, String> {
         return Err("listen has no address".into());
     }
     let collector = args.collector.clone().or(file.collector);
+    let web_dir = args.web_dir.clone().or(file.web_dir);
     Ok(Settings {
         listen,
         wan,
         interval_ms,
         max_connections,
         collector,
+        web_dir,
     })
 }
 

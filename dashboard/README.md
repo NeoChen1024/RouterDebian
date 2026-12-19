@@ -92,6 +92,18 @@ page therefore shows MASTER if the interface has an address of global scope. Oth
 the kernel state does not tell these two apart. The column of the interface state shows FAULT that a link failure
 causes.
 
+## Page files
+
+The built-in page is the reference front end; its files are in [web/](web/). With `web-dir`, the program gives the
+files of that directory instead, so another front end can use the same data:
+
+- `/events`, `/snapshot.json` and the other endpoints of the program have priority over files of the same name.
+- The program gives only regular files below the directory. It refuses `..`, names that start with `.`, and symlinks
+  that lead out of the directory. It gives `index.html` for `/` and for a path that ends with `/`.
+- The Content-Type comes from the file name extension. The Content-Security-Policy does not change: scripts and
+  styles must come from the same directory.
+- The program reads a file at each request, so a change in the directory needs no restart.
+
 ## Snapshot format
 
 `/events` and `/snapshot.json` send one JSON document for each sample:
@@ -145,6 +157,7 @@ with exit code 2.
 | `interval-ms` | `--interval-ms N` | 1000 | Time between two samples, from 200 to 60000 ms. |
 | `max-connections` | `--max-connections N` | 32 | Maximum number of open connections for each address. |
 | `collector` | `--collector PATH` | none | Unix socket of the collector. Without it, the page has no collector sections. |
+| `web-dir` | `--web-dir PATH` | none | Directory of the page files. Without it, the program gives its built-in page. |
 | | `--once` | | Take two samples, write the second one as JSON to stdout, and stop. |
 
 `/snapshot.json` gives one sample as JSON.

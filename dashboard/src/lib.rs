@@ -10,4 +10,5 @@ pub mod nft;
 pub mod sample;
 pub mod snapshot;
 pub mod system;
+pub mod web;
 pub mod wireguard;

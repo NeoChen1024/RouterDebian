@@ -5,6 +5,7 @@ use routerdebian_dashboard::collector::{self, Collected};
 use routerdebian_dashboard::config::{self, Args};
 use routerdebian_dashboard::hub::Hub;
 use routerdebian_dashboard::sample::{self, Sampler};
+use routerdebian_dashboard::web::Web;
 use routerdebian_dashboard::{http, snapshot};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -63,6 +64,13 @@ fn main() -> ExitCode {
 }
 
 async fn run(settings: config::Settings, mut sampler: Sampler, interval: Duration) -> ExitCode {
+    let web = match Web::new(settings.web_dir.as_deref()) {
+        Ok(w) => Arc::new(w),
+        Err(e) => {
+            eprintln!("configuration error: {e}");
+            return ExitCode::from(2);
+        }
+    };
     let hub = Arc::new(Hub::new());
     let collected = settings.collector.as_ref().map(|path| {
         let shared = Arc::new(Mutex::new(Collected::default()));
@@ -78,7 +86,7 @@ async fn run(settings: config::Settings, mut sampler: Sampler, interval: Duratio
             }
         };
         eprintln!("listening on http://{addr}/");
-        tokio::spawn(http::serve(listener, hub.clone(), settings.max_connections));
+        tokio::spawn(http::serve(listener, hub.clone(), web.clone(), settings.max_connections));
     }
     if settings.wan.is_empty() {
         eprintln!("no WAN interface (wan, --wan): the WAN total stays zero");

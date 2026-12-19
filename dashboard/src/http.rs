@@ -1,6 +1,7 @@
 //! HTTP server on hyper: GET only, HTTP/1.1, a limit of open connections for each listening address.
 
 use crate::hub::{self, Hub};
+use crate::web::{File, Web};
 use bytes::Bytes;
 use http_body_util::combinators::BoxBody;
 use http_body_util::{BodyExt, Full, StreamBody};
@@ -19,10 +20,6 @@ use tokio::time::timeout;
 
 type Body = BoxBody<Bytes, Infallible>;
 
-const INDEX_HTML: &[u8] = include_bytes!("web/index.html");
-const APP_JS: &[u8] = include_bytes!("web/app.js");
-const STYLE_CSS: &[u8] = include_bytes!("web/style.css");
-
 /// Time for a client to send the request head.
 const HEAD_TIMEOUT: Duration = Duration::from_secs(5);
 /// Read buffer limit of hyper; hyper does not accept a value below 8192 bytes.
@@ -35,7 +32,7 @@ const SNAPSHOT_WAIT: Duration = Duration::from_secs(5);
 const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; \
                    frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
-pub async fn serve(listener: TcpListener, hub: Arc<Hub>, max_connections: usize) {
+pub async fn serve(listener: TcpListener, hub: Arc<Hub>, web: Arc<Web>, max_connections: usize) {
     let slots = Arc::new(Semaphore::new(max_connections));
     loop {
         let stream = match listener.accept().await {
@@ -48,12 +45,12 @@ pub async fn serve(listener: TcpListener, hub: Arc<Hub>, max_connections: usize)
             }
         };
         let permit = slots.clone().try_acquire_owned().ok();
-        let hub = hub.clone();
+        let (hub, web) = (hub.clone(), web.clone());
         tokio::spawn(async move {
             let full = permit.is_none();
             let service = service_fn(move |req| {
-                let hub = hub.clone();
-                async move { Ok::<_, Infallible>(route(req, &hub, full).await) }
+                let (hub, web) = (hub.clone(), web.clone());
+                async move { Ok::<_, Infallible>(route(req, &hub, &web, full).await) }
             });
             let _ = http1::Builder::new()
                 .timer(TokioTimer::new())
@@ -83,7 +80,7 @@ fn secure(mut r: Response<Body>) -> Response<Body> {
     r
 }
 
-async fn route(req: Request<Incoming>, hub: &Hub, connections_full: bool) -> Response<Body> {
+async fn route(req: Request<Incoming>, hub: &Hub, web: &Arc<Web>, connections_full: bool) -> Response<Body> {
     if connections_full {
         let mut r = full(StatusCode::SERVICE_UNAVAILABLE, "text/plain", "too many connections\n");
         r.headers_mut().insert(header::CONNECTION, HeaderValue::from_static("close"));
@@ -95,12 +92,15 @@ async fn route(req: Request<Incoming>, hub: &Hub, connections_full: bool) -> Res
         return secure(r);
     }
     secure(match req.uri().path() {
-        "/" | "/index.html" => full(StatusCode::OK, "text/html; charset=utf-8", INDEX_HTML),
-        "/app.js" => full(StatusCode::OK, "text/javascript; charset=utf-8", APP_JS),
-        "/style.css" => full(StatusCode::OK, "text/css; charset=utf-8", STYLE_CSS),
         "/snapshot.json" => snapshot(hub).await,
         "/events" => events(hub),
-        _ => full(StatusCode::NOT_FOUND, "text/plain", "not found\n"),
+        path => {
+            let (web, path) = (web.clone(), path.to_owned());
+            match tokio::task::spawn_blocking(move || web.file(&path)).await {
+                Ok(File::Found { content_type, body }) => full(StatusCode::OK, content_type, body),
+                _ => full(StatusCode::NOT_FOUND, "text/plain", "not found\n"),
+            }
+        }
     })
 }
 
