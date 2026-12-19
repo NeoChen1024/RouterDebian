@@ -108,6 +108,6 @@ their versions, then use the higher source. Create that file with its first case
 ## Commit messages
 
 - The subject has the form `type(scope): summary`, in the imperative mood, with no period at the end. Types:
-  `feat`, `fix`, `docs`, `test`, `refactor`. The scope is a part of the repository, for example `rsc`, `cases`,
-  `lab`, `skill` or `agents`.
+  `feat`, `fix`, `docs`, `test`, `refactor` and `chore`. Use `chore` for repository settings and tool configuration.
+  The scope is a part of the repository, for example `rsc`, `cases`, `lab`, `skill`, `agents` or `repo`.
 - The body tells why, and which rows of "Build and verification" ran.
