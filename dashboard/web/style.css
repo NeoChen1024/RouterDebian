@@ -42,6 +42,8 @@ th, td { text-align: left; padding: 4px 10px 4px 0; border-bottom: 1px solid var
 th { color: var(--muted); font-weight: 500; font-size: 12px; }
 td.num, th.num { text-align: right; }
 td.addrs { white-space: normal; font-family: ui-monospace, monospace; font-size: 12px; }
+/* The VRRP table is in the narrow column: a virtual address that is wider than its column breaks inside. */
+#vrrp td.addrs { overflow-wrap: anywhere; }
 .wanrow td:first-child { font-weight: 600; }
 .up { color: var(--ok); } .down { color: var(--bad); } .other { color: var(--warn); }
 .dim { color: var(--muted); }
