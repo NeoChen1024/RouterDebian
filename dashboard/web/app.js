@@ -173,6 +173,17 @@ function sub(text) { return el("div", text, "sub"); }
 
 function percentOf(part, whole) { return whole ? (100 * part / whole).toFixed(0) + " %" : "–"; }
 
+// A grid of label and value pairs with fixed places: a value that changes does not move the other pairs.
+function pairs(items, columns) {
+  const g = el("div", null, "kv kv" + columns);
+  for (const [label, value] of items) {
+    const cell = el("div");
+    cell.append(el("span", label, "dim"), el("span", value));
+    g.append(cell);
+  }
+  return g;
+}
+
 function renderSystem(s) {
   const y = s.system, box = $("system");
   const tiles = [];
@@ -187,44 +198,46 @@ function renderSystem(s) {
     }
     cpu.append(bars);
   }
-  const m = y.cpu_modes_percent;
-  if (m) cpu.append(sub(["user " + m.user.toFixed(1), "sys " + m.system.toFixed(1), "softirq " + m.softirq.toFixed(1), "iowait " + m.iowait.toFixed(1), "irq " + m.irq.toFixed(1), "steal " + m.steal.toFixed(1)].join(" · ")));
+  // The lines are there also when a value is not known yet (first sample): the tile keeps its height.
+  const m = y.cpu_modes_percent || {};
+  const mode = (k) => (m[k] === undefined ? "–" : m[k].toFixed(1));
+  cpu.append(pairs([["user", mode("user")], ["sys", mode("system")], ["softirq", mode("softirq")],
+    ["iowait", mode("iowait")], ["irq", mode("irq")], ["steal", mode("steal")]], 3));
   tiles.push(tile("CPU", num(y.cpu_percent, 0) + " %", cpu));
-  if (y.load) tiles.push(tile("Load (1, 5, 15 min)", y.load.map((v) => v.toFixed(2)).join(" "), y.procs_total ? sub(y.procs_running + " running of " + count(y.procs_total) + " tasks") : null));
+  if (y.load) tiles.push(tile("Load (1, 5, 15 min)", y.load.map((v) => v.toFixed(2)).join(" "), y.procs_total ? sub(y.procs_running + " running · " + count(y.procs_total) + " tasks") : null));
+  const share = (label, used, total, unit) => tile(label, percentOf(used, total), sub(bytes(used * unit) + " of " + bytes(total * unit)));
   const mem = y.memory;
-  if (mem.total_kib) {
-    const used = mem.total_kib - (mem.available_kib || 0);
-    tiles.push(tile("Memory used", bytes(used * 1024) + " / " + bytes(mem.total_kib * 1024), sub(percentOf(used, mem.total_kib))));
-  }
+  if (mem.total_kib) tiles.push(share("Memory used", mem.total_kib - (mem.available_kib || 0), mem.total_kib, 1024));
   if (mem.swap_total_kib !== undefined && mem.swap_total_kib !== null) {
-    const used = mem.swap_total_kib - (mem.swap_free_kib || 0);
-    tiles.push(mem.swap_total_kib ? tile("Swap used", bytes(used * 1024) + " / " + bytes(mem.swap_total_kib * 1024), sub(percentOf(used, mem.swap_total_kib))) : tile("Swap", "none"));
+    tiles.push(mem.swap_total_kib ? share("Swap used", mem.swap_total_kib - (mem.swap_free_kib || 0), mem.swap_total_kib, 1024) : tile("Swap", "none"));
   }
-  if (y.root_fs_total_bytes) {
-    const used = y.root_fs_total_bytes - (y.root_fs_available_bytes || 0);
-    tiles.push(tile("Root file system", bytes(used) + " / " + bytes(y.root_fs_total_bytes), sub(percentOf(used, y.root_fs_total_bytes) + " used")));
-  }
+  if (y.root_fs_total_bytes) tiles.push(share("Root file system used", y.root_fs_total_bytes - (y.root_fs_available_bytes || 0), y.root_fs_total_bytes, 1));
   if (s.disks && s.disks.length) {
     // The sum of the disks section; a device can count twice if it is under another one (md, dm).
     const sum = (k) => s.disks.reduce((a, d) => (d[k] === null ? a : (a ?? 0) + d[k]), null);
+    const [r, w] = [sum("read_bytes_per_s"), sum("write_bytes_per_s")];
     const busiest = s.disks.reduce((a, d) => ((d.busy_percent ?? -1) > (a.busy_percent ?? -1) ? d : a));
-    tiles.push(tile("Disk I/O", "R " + bytesPerSecond(sum("read_bytes_per_s")) + " · W " + bytesPerSecond(sum("write_bytes_per_s")),
-      busiest.busy_percent === null ? null : sub("busiest: " + busiest.name + " " + busiest.busy_percent.toFixed(0) + " %")));
+    const extra = el("div");
+    extra.append(pairs([["read", bytesPerSecond(r)], ["write", bytesPerSecond(w)]], 2));
+    extra.append(sub(busiest.busy_percent === null ? "busiest: –" : "busiest: " + busiest.name + " " + busiest.busy_percent.toFixed(0) + " %"));
+    tiles.push(tile("Disk I/O", r === null ? "–" : bytesPerSecond(r + w), extra));
   }
-  tiles.push(tile("Interrupts", count(y.interrupts_per_s) + " /s"));
-  tiles.push(tile("Softirqs", count(y.softirqs_per_s) + " /s"));
-  tiles.push(tile("Context switches", count(y.context_switches_per_s) + " /s"));
-  if (y.conntrack_count !== null) tiles.push(tile("Conntrack", count(y.conntrack_count) + (y.conntrack_max ? " / " + count(y.conntrack_max) : ""), y.conntrack_max ? sub(percentOf(y.conntrack_count, y.conntrack_max)) : null));
+  // No main value: none of the three counts is the sum or the most important one.
+  tiles.push(tile("Events per second", "", pairs([["interrupts", count(y.interrupts_per_s)], ["softirqs", count(y.softirqs_per_s)], ["context switches", count(y.context_switches_per_s)]], 1)));
+  if (y.conntrack_count !== null) tiles.push(tile("Conntrack entries", count(y.conntrack_count), y.conntrack_max ? sub("of " + count(y.conntrack_max) + " · " + percentOf(y.conntrack_count, y.conntrack_max)) : null));
   tiles.push(tile("Uptime", duration(y.uptime_s)));
   if (y.temperatures.length) {
     // One tile: a router can have many sensors, and the highest value is the one to watch.
     const top = y.temperatures.reduce((a, b) => (b.celsius > a.celsius ? b : a));
+    const extra = el("div");
+    extra.append(sub("highest: " + top.name));
     const list = el("details", null, "sensors");
     list.open = sensorsOpen;
     list.addEventListener("toggle", () => { sensorsOpen = list.open; });
     list.append(el("summary", y.temperatures.length + " sensors"));
     for (const t of y.temperatures) list.append(el("div", t.name + ": " + t.celsius.toFixed(1) + " °C"));
-    tiles.push(tile("Temperature, highest (" + top.name + ")", top.celsius.toFixed(1) + " °C", list));
+    extra.append(list);
+    tiles.push(tile("Temperature", top.celsius.toFixed(1) + " °C", extra));
   }
   box.replaceChildren(...tiles);
 }

@@ -35,7 +35,7 @@ td.addrs { white-space: normal; font-family: ui-monospace, monospace; font-size:
 .wanrow td:first-child { font-weight: 600; }
 .up { color: var(--ok); } .down { color: var(--bad); } .other { color: var(--warn); }
 .dim { color: var(--muted); }
-.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
 .tile { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
 .tile .label { color: var(--muted); font-size: 12px; }
 .tile .value { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -47,3 +47,14 @@ td.addrs { white-space: normal; font-family: ui-monospace, monospace; font-size:
 .rate .pps { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
 #frr h3 { font-size: 13px; color: var(--muted); font-weight: 500; margin: 12px 0 4px; }
 .tile .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+/* Tile text never wraps: a value that changes length must not move the lines below it. */
+.tile .label, .tile .value, .tile .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kv { display: grid; gap: 1px 12px; font-size: 12px; margin-top: 6px; font-variant-numeric: tabular-nums; }
+.kv1 { grid-template-columns: 1fr; }
+.kv2 { grid-template-columns: repeat(2, 1fr); }
+.kv3 { grid-template-columns: repeat(3, 1fr); }
+.kv > div { display: flex; justify-content: space-between; gap: 6px; white-space: nowrap; }
+/* Numbers end at the right edge of the tile, so the lowest digit keeps its place when the number of digits changes. */
+.tile .value, .tile .sub { text-align: right; }
+.tile .sensors, .tile .sensors summary { text-align: right; }
+.tile .sensors div { text-align: left; }
