@@ -19,6 +19,11 @@ The repository has four parts:
   It is separate from the skill. It keeps no history and sends no alarms. For these, install an SNMP agent on the
   router and use a network management system.
 
+[![The dashboard page with example data](dashboard/demo/dashboard.png)](dashboard/demo/dashboard.png)
+
+The picture shows the dashboard with example data, not with the data of a real router
+([dashboard/demo/](dashboard/demo/README.md)).
+
 ## Status
 
 - In the lab, an agent with a low-cost model (DeepSeek V4.1 Flash) migrated the example export from RouterOS 7.25.3 to

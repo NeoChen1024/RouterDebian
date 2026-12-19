@@ -11,6 +11,8 @@ The dashboard has two programs:
 
 ## What the page shows
 
+[demo/](demo/README.md) has a picture of the page with example data.
+
 | Section | Content | Source |
 |---|---|---|
 | WAN | The sum of the bit rates and the packet rates of the WAN interfaces, a graph of the last 300 samples, and the byte totals | rtnetlink link dump |
@@ -23,7 +25,7 @@ The dashboard has two programs:
 | Firewall counters | Each nftables rule with a counter: packets and bytes per second and in all, named by the rule comment (collector only) | nf_tables netlink rule dump |
 | Interfaces | State, rates, packet rates, errors, drops, MAC and addresses of each interface | rtnetlink link and address dumps |
 
-The page hides interfaces that are down, but it always shows the WAN interfaces. A check box shows all interfaces.
+The page shows all interfaces. A check box hides the interfaces that are down, but not the WAN interfaces.
 If the lower interface of an interface is in another network namespace (for example a veth of a container), the page
 shows the namespace id instead of a name.
 
