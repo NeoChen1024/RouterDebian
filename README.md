@@ -4,7 +4,7 @@ RouterDebian helps an operator move a router from MikroTik RouterOS to Debian in
 does the work with the skill of this repository, and a person supervises it. After the cutover, the Debian files are
 the only source of truth.
 
-The repository has three parts:
+The repository has four parts:
 
 - **The skill** ([skill/router-debian/](skill/router-debian/SKILL.md)): the process, the safety rules, rule cards with
   known semantic differences and traps, a question template for the inventory, and scripts for the fixed procedures.
@@ -12,6 +12,8 @@ The repository has three parts:
   firewall test cases, and checks of a translation.
 - **A lab** ([lab/](lab/README.md)): VMs that compare RouterOS and Debian on the same packets, and that hold a target
   for trial migrations.
+- **A dashboard** ([dashboard/](dashboard/README.md)): a read-only web page with the live state of the Debian router.
+  It is separate from the skill.
 
 ## Status
 
@@ -94,6 +96,7 @@ If an export has a construct that the recorded exports do not have, the parser s
 | `python-src/routerdebian/` | The `routerdebian` command and its modules. |
 | `tests/` | Unit tests, and fixtures recorded from a lab RouterOS router (`tests/fixtures/capture.sh`). |
 | `lab/` | The scripts that build the lab VMs, send the test cases and compare the results. |
+| `dashboard/` | `routerdebian-dashboard`, in Rust, and an example systemd unit. |
 | `examples/` | Sanitized real exports ([examples/README.md](examples/README.md)). |
 | `docs/` | The differential test, the roadmap, open questions about behaviour, and prior art. |
 | `third-party.lock` | SHA-256 and source URL of the external files of the lab. |

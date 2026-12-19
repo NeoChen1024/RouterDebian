@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Router</title>
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<header>
+  <h1 id="host">Router</h1>
+  <span id="status" class="status">connecting</span>
+</header>
+<main>
+  <section class="wan">
+    <div class="rates">
+      <div class="rate rx"><span class="label">WAN download</span><span id="wan-rx" class="value">–</span></div>
+      <div class="rate tx"><span class="label">WAN upload</span><span id="wan-tx" class="value">–</span></div>
+    </div>
+    <canvas id="wan-chart" height="120" aria-label="WAN rate, last 5 minutes"></canvas>
+    <p id="wan-note" class="note"></p>
+  </section>
+  <section>
+    <h2>Default routes</h2>
+    <table id="routes"><thead><tr><th>Family</th><th>Table</th><th>Type</th><th>Next hops</th><th>Metric</th></tr></thead><tbody></tbody></table>
+  </section>
+  <section>
+    <h2>System</h2>
+    <div id="system" class="tiles"></div>
+  </section>
+  <section>
+    <h2>Interfaces <label class="toggle"><input type="checkbox" id="show-down"> show interfaces that are down</label></h2>
+    <table id="interfaces"><thead><tr>
+      <th>Name</th><th>Kind</th><th>State</th><th class="num">Rx</th><th class="num">Tx</th>
+      <th class="num">Rx pkt/s</th><th class="num">Tx pkt/s</th><th class="num">Errors</th><th class="num">Drops</th><th>Addresses</th>
+    </tr></thead><tbody></tbody></table>
+  </section>
+</main>
+</body>
+</html>

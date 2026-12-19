@@ -57,6 +57,14 @@ their versions, then use the higher source. Create that file with its first case
 - Run the tests with `.venv/bin/python -m unittest discover -s tests`.
 - Record a new fixture with `tests/fixtures/capture.sh` on a lab router that has a lab-only SSH key.
 
+## Rust
+
+- The dashboard is in `dashboard/`. `dashboard/Cargo.toml` is its dependency list. Use minimum versions and no
+  lockfile.
+- Format with rustfmt at 132 columns (`dashboard/rustfmt.toml`). Clippy warnings are errors.
+- The dashboard starts no other program and needs no capability. Keep both properties.
+- Build the binary for a router with a musl target, so that it does not depend on the glibc version of the router.
+
 ## Build and verification
 
 | Change | Run before the commit |
@@ -64,6 +72,7 @@ their versions, then use the higher source. Create that file with its first case
 | A Python file or a test | The unit tests, and `black --check` and `isort --check` on `python-src`, `tests` and `lab` |
 | The case generator (`cases.py`) | Also the check on `rd-chr` ([lab/README.md](lab/README.md#check-of-the-case-generator)) |
 | A lab script that sends cases, reads counters or compares results, or a lab firewall file | Also the run on `rd-chr` and on `rd-deb`, the comparison, and a negative control (see "Tests") |
+| A Rust file of `dashboard/` | `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` in `dashboard/`. For a change to the samples, also `lab/dashboard-check.py` on a lab router |
 | A lab build script | `sh -n`. A full build needs the removal of the lab VMs ([lab/README.md](lab/README.md#start-again)) |
 | A rule card | The evidence that its level needs |
 

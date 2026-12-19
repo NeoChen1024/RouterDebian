@@ -1,0 +1,190 @@
+"use strict";
+// Keep the WAN history in the page only: the server holds no history.
+const HISTORY = 300;
+const history = [];
+let last = null;
+let sensorsOpen = false;
+
+const $ = (id) => document.getElementById(id);
+
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  if (text !== undefined && text !== null) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+
+function bits(v) {
+  if (v === null || v === undefined) return "–";
+  const u = ["bit/s", "kbit/s", "Mbit/s", "Gbit/s", "Tbit/s"];
+  let i = 0;
+  while (v >= 1000 && i < u.length - 1) { v /= 1000; i++; }
+  return v.toFixed(v < 10 && i > 0 ? 2 : v < 100 && i > 0 ? 1 : 0) + " " + u[i];
+}
+
+function bytes(v) {
+  if (v === null || v === undefined) return "–";
+  const u = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
+  let i = 0;
+  while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+  return v.toFixed(i ? 1 : 0) + " " + u[i];
+}
+
+function num(v, d) { return v === null || v === undefined ? "–" : v.toFixed(d); }
+
+function duration(s) {
+  if (s === null || s === undefined) return "–";
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return (d ? d + "d " : "") + h + "h " + m + "m";
+}
+
+function drawChart() {
+  const c = $("wan-chart");
+  const w = c.clientWidth, h = c.clientHeight, r = window.devicePixelRatio || 1;
+  if (c.width !== w * r) { c.width = w * r; c.height = h * r; }
+  const g = c.getContext("2d");
+  g.setTransform(r, 0, 0, r, 0, 0);
+  g.clearRect(0, 0, w, h);
+  const max = Math.max(1, ...history.map((p) => Math.max(p.rx, p.tx)));
+  const style = getComputedStyle(document.documentElement);
+  g.fillStyle = style.getPropertyValue("--muted");
+  g.font = "11px system-ui, sans-serif";
+  g.fillText(bits(max), 4, 12);
+  for (const [key, color] of [["rx", "--rx"], ["tx", "--tx"]]) {
+    g.strokeStyle = style.getPropertyValue(color);
+    g.lineWidth = 1.5;
+    g.beginPath();
+    history.forEach((p, i) => {
+      const x = w - (history.length - 1 - i) * (w / (HISTORY - 1));
+      const y = h - 2 - (p[key] / max) * (h - 18);
+      i ? g.lineTo(x, y) : g.moveTo(x, y);
+    });
+    g.stroke();
+  }
+}
+
+function renderWan(s) {
+  const w = s.wan;
+  const rated = s.interval_ms !== null;
+  $("wan-rx").textContent = rated ? bits(w.rx_bps) : "–";
+  $("wan-tx").textContent = rated ? bits(w.tx_bps) : "–";
+  if (rated) {
+    history.push({ rx: w.rx_bps, tx: w.tx_bps });
+    if (history.length > HISTORY) history.shift();
+  }
+  const notes = [];
+  if (!w.interfaces.length) notes.push("No WAN interface is configured (--wan).");
+  else notes.push("Sum of " + w.interfaces.join(", ") + ". Since interface creation: down " + bytes(w.rx_bytes) + ", up " + bytes(w.tx_bytes) + ".");
+  if (w.missing.length) notes.push("Missing: " + w.missing.join(", ") + ".");
+  if (rated && w.no_rate.length) notes.push("No rate this second: " + w.no_rate.join(", ") + ".");
+  const n = $("wan-note");
+  n.textContent = notes.join(" ");
+  n.className = "note" + (w.missing.length ? " bad" : "");
+  drawChart();
+}
+
+function renderRoutes(s) {
+  const tb = $("routes").tBodies[0];
+  tb.replaceChildren();
+  const types = { 1: "unicast", 6: "blackhole", 7: "unreachable", 8: "prohibit" };
+  for (const r of s.routes) {
+    const tr = el("tr");
+    tr.append(el("td", "IPv" + r.family), el("td", r.table === 254 ? "main" : String(r.table)), el("td", types[r.type] || String(r.type)));
+    const hops = r.hops.map((h) => (h.gateway ? "via " + h.gateway + " " : "") + (h.dev ? "dev " + h.dev : "")).join("; ");
+    tr.append(el("td", hops || (r.nh_id ? "nexthop id " + r.nh_id : "–")), el("td", r.metric === null ? "–" : String(r.metric)));
+    tb.append(tr);
+  }
+  if (!s.routes.length) {
+    const tr = el("tr");
+    const td = el("td", "No default route.", "down");
+    td.colSpan = 5;
+    tr.append(td);
+    tb.append(tr);
+  }
+}
+
+function tile(label, value, extra) {
+  const t = el("div", null, "tile");
+  t.append(el("div", label, "label"), el("div", value, "value"));
+  if (extra) t.append(extra);
+  return t;
+}
+
+function renderSystem(s) {
+  const y = s.system, box = $("system");
+  const tiles = [];
+  const bars = el("div", null, "bars");
+  for (const p of y.cpus_percent) {
+    const b = el("span");
+    b.style.height = Math.max(1, p || 0) + "%";
+    b.title = num(p, 0) + " %";
+    bars.append(b);
+  }
+  tiles.push(tile("CPU", num(y.cpu_percent, 0) + " %", y.cpus_percent.length > 1 ? bars : null));
+  if (y.load) tiles.push(tile("Load", y.load.map((v) => v.toFixed(2)).join(" ")));
+  const m = y.memory;
+  if (m.total_kib) tiles.push(tile("Memory used", bytes((m.total_kib - (m.available_kib || 0)) * 1024) + " / " + bytes(m.total_kib * 1024)));
+  if (y.conntrack_count !== null) tiles.push(tile("Conntrack", y.conntrack_count + (y.conntrack_max ? " / " + y.conntrack_max : "")));
+  tiles.push(tile("Uptime", duration(y.uptime_s)));
+  if (y.temperatures.length) {
+    // One tile: a router can have many sensors, and the highest value is the one to watch.
+    const top = y.temperatures.reduce((a, b) => (b.celsius > a.celsius ? b : a));
+    const list = el("details", null, "sensors");
+    list.open = sensorsOpen;
+    list.addEventListener("toggle", () => { sensorsOpen = list.open; });
+    list.append(el("summary", y.temperatures.length + " sensors"));
+    for (const t of y.temperatures) list.append(el("div", t.name + ": " + t.celsius.toFixed(1) + " °C"));
+    tiles.push(tile("Temperature, highest (" + top.name + ")", top.celsius.toFixed(1) + " °C", list));
+  }
+  box.replaceChildren(...tiles);
+}
+
+function stateCell(i) {
+  if (!i.up) return el("td", "admin down", "dim");
+  if (i.oper === "up" || (i.oper === "unknown" && i.lower_up)) return el("td", i.oper === "up" ? "up" : "up (no oper state)", "up");
+  return el("td", i.oper, i.oper === "down" || i.oper === "lowerlayerdown" ? "down" : "other");
+}
+
+function renderInterfaces(s) {
+  const showDown = $("show-down").checked;
+  const wan = new Set(s.wan.interfaces);
+  const tb = $("interfaces").tBodies[0];
+  const rows = [];
+  for (const i of s.interfaces) {
+    if (!showDown && !wan.has(i.name) && (!i.up || !i.lower_up)) continue;
+    const tr = el("tr", null, wan.has(i.name) ? "wanrow" : "");
+    tr.append(el("td", i.name + (i.parent ? " @" + i.parent : "")), el("td", i.kind || "", "dim"), stateCell(i));
+    tr.append(el("td", bits(i.rx_bps), "num"), el("td", bits(i.tx_bps), "num"));
+    tr.append(el("td", num(i.rx_pps, 0), "num"), el("td", num(i.tx_pps, 0), "num"));
+    const err = (i.rx_errors ?? 0) + (i.tx_errors ?? 0), drop = (i.rx_dropped ?? 0) + (i.tx_dropped ?? 0);
+    tr.append(el("td", String(err), "num" + (err ? " other" : " dim")), el("td", String(drop), "num" + (drop ? " other" : " dim")));
+    const a = i.addrs
+      .filter((x) => x.scope !== 253)
+      .map((x) => x.addr + "/" + x.prefix + (x.peer ? " peer " + x.peer : "") + (x.deprecated ? " (deprecated)" : "") + (x.tentative ? " (tentative)" : "") + (x.dad_failed ? " (DAD failed)" : ""));
+    tr.append(el("td", a.join("  "), "addrs"));
+    rows.push(tr);
+  }
+  tb.replaceChildren(...rows);
+}
+
+function render(s) {
+  last = s;
+  renderWan(s);
+  renderRoutes(s);
+  renderSystem(s);
+  renderInterfaces(s);
+}
+
+function connect() {
+  const st = $("status");
+  const es = new EventSource("events");
+  es.onopen = () => { st.textContent = "live"; st.className = "status"; };
+  es.onmessage = (e) => render(JSON.parse(e.data));
+  es.onerror = () => { st.textContent = "disconnected, retrying"; st.className = "status bad"; };
+}
+
+$("show-down").addEventListener("change", () => last && renderInterfaces(last));
+window.addEventListener("resize", drawChart);
+$("host").textContent = location.hostname || "Router";
+document.title = $("host").textContent;
+connect();
